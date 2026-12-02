@@ -488,10 +488,23 @@
     layer.className = opts && opts.layer ? "layer-" + opts.layer : ""; // also removes "hidden"
     m.innerHTML = html;
     m.scrollTop = 0;
+    addWindowClose(m);
     updateActionButtons();
     const target = m.querySelector(".btn.primary:not(:disabled), [data-q]:not(:disabled), [data-choice], input, button:not(:disabled)");
     if (target) target.focus({ preventScroll: true });
     return m;
+  }
+  // Red close button in a dialog's title bar. It runs the dialog's natural
+  // way out (Cancel, Next caller, Start shift); dialogs that need a choice get none.
+  function addWindowClose(m) {
+    const target = m.querySelector("#btn-cancel, #btn-next, #btn-start");
+    if (!target) return;
+    const b = el("button", "win-close", "×");
+    b.type = "button";
+    b.setAttribute("aria-label", target.id === "btn-cancel" ? "Close" : target.textContent);
+    b.title = b.getAttribute("aria-label");
+    b.onclick = () => target.click();
+    m.appendChild(b);
   }
   function closeModal() {
     const layer = $("modal-layer");
@@ -533,6 +546,62 @@
   // ---------- Manager ticker ----------
   function managerSay(text) {
     toast({ kind: "manager", avatar: "GP", from: "Greg Pellham", role: "Team Lead", text: text });
+    inboxAdd("Greg Pellham", "Team Lead", "them", text);
+  }
+
+  // ---------- Internal messenger (presentation) ----------
+  // Every message a colleague sends (manager notes, colleague chats) is kept
+  // in a conversation, so later days can add senders through data alone.
+  const inbox = { threads: [], open: null };
+  function inboxThread(name, role) {
+    let t = inbox.threads.find((x) => x.name === name);
+    if (!t) { t = { name, role, messages: [], unread: 0 }; inbox.threads.push(t); }
+    if (role && !t.role) t.role = role;
+    return t;
+  }
+  function inboxAdd(name, role, from, text) {
+    const t = inboxThread(name, role);
+    t.messages.push({ from, text, time: fmtClock(state.clock) });
+    const viewing = isMessengerOpen() && inbox.open === t;
+    if (from === "them" && !viewing) t.unread += 1;
+    inbox.threads = [t].concat(inbox.threads.filter((x) => x !== t));   // most recent first
+    renderMessenger(from === "me" ? null : t);
+  }
+  function isMessengerOpen() { return !$("messenger").hidden; }
+  function renderMessenger(fresh) {
+    const unread = inbox.threads.reduce((n, t) => n + t.unread, 0);
+    const badge = $("msg-badge");
+    badge.hidden = !unread;
+    badge.textContent = unread;
+    if (fresh && unread) FX.replay($("btn-messages"), "ping");
+    if (!isMessengerOpen()) return;
+    if (!inbox.open && inbox.threads.length) inbox.open = inbox.threads[0];
+    if (inbox.open) inbox.open.unread = 0;
+    $("msgr-list").innerHTML = inbox.threads.length ? inbox.threads.map((t, i) => {
+      const last = t.messages[t.messages.length - 1];
+      return '<li style="--i:' + i + '"><button type="button" data-thread="' + esc(t.name) + '" class="' + (t === inbox.open ? "on" : "") + '">' +
+        '<span class="av">' + esc(initials(t.name.split("—")[0])) + "</span><span class=\"who\"><b>" + esc(t.name.split("—")[0].trim()) + "</b>" +
+        "<small>" + esc(last.text) + "</small></span>" + (t.unread ? '<i class="un">' + t.unread + "</i>" : "<time>" + esc(last.time) + "</time>") + "</button></li>";
+    }).join("") : '<li class="empty">No messages yet.</li>';
+    $("msgr-list").querySelectorAll("[data-thread]").forEach((b) => {
+      b.onclick = () => { inbox.open = inbox.threads.find((t) => t.name === b.dataset.thread); renderMessenger(); };
+    });
+    const t = inbox.open;
+    if (!t) { $("msgr-thread").innerHTML = '<p class="empty">Messages from your team will show up here.</p>'; return; }
+    t.unread = 0;
+    $("msgr-thread").innerHTML = '<div class="th-head"><b>' + esc(t.name) + "</b>" + (t.role ? "<span>" + esc(t.role) + "</span>" : "") + "</div>" +
+      '<div class="th-msgs">' + t.messages.map((m, i) =>
+        '<div class="th-msg ' + m.from + '" style="--i:' + Math.max(0, i - t.messages.length + 4) + '"><p>' + esc(m.text) + "</p><time>" + esc(m.time) + "</time></div>").join("") + "</div>";
+    const box = $("msgr-thread").querySelector(".th-msgs");
+    box.scrollTop = box.scrollHeight;
+    const n = inbox.threads.reduce((k, x) => k + x.unread, 0);
+    $("msg-badge").hidden = !n; $("msg-badge").textContent = n;
+  }
+  function setMessengerOpen(open) {
+    $("messenger").hidden = !open;
+    $("btn-messages").setAttribute("aria-expanded", String(open));
+    document.body.classList.toggle("messenger-open", open);
+    if (open) { if (inbox.threads.length && (!inbox.open || inbox.open.unread === 0)) inbox.open = inbox.threads.find((t) => t.unread) || inbox.open || inbox.threads[0]; renderMessenger(); }
   }
   function managerTrigger(when, value) {
     state.day.managerMessages.forEach((m) => {
@@ -712,13 +781,19 @@
 
   function showBriefing() {
     const day = state.day;
+    const facts = [
+      [day.calls.length, "callers today"],
+      [newCallState().questionsLeft, "questions per call"],
+      [DATA.targetCallMinutes + " min", "target per call"]
+    ];
     const html =
-      '<div class="eyebrow">' + esc(DATA.company) + " · Verification Desk 7 · " + fmtClock(state.clock) + "</div>" +
-      "<h2>" + esc(day.title) + "</h2>" +
-      "<p>" + esc(day.briefing) + "</p>" +
-      '<div class="memo"><strong>MEMO — Rules effective today</strong><ol>' +
-      day.rules.map((r) => "<li>" + esc(r.text) + "</li>").join("") +
-      "</ol>— Compliance</div>" +
+      '<div class="brief-hero"><div class="eyebrow">' + esc(DATA.company) + " · Verification Desk 7 · " + fmtClock(state.clock) + "</div>" +
+      "<h2>" + esc(day.title) + '</h2><p class="brief-lead">' + esc(day.briefing) + "</p></div>" +
+      '<ul class="brief-facts">' + facts.map((f, i) => '<li style="--i:' + i + '"><b>' + esc(f[0]) + "</b><span>" + esc(f[1]) + "</span></li>").join("") + "</ul>" +
+      '<div class="brief-rules-head"><span>Today\'s rules</span><span class="brief-chip">New this morning</span></div>' +
+      '<ol class="brief-rules">' + day.rules.map((r, i) =>
+        '<li style="--i:' + i + '"><span class="brief-num">' + (i + 1) + "</span><p>" + esc(r.text) + "</p></li>").join("") + "</ol>" +
+      '<p class="brief-tip">' + icon("book") + "These rules stay in the <b>Manual</b> tab on the right of your screen. — Compliance</p>" +
       '<div class="btns"><button class="btn primary big" id="btn-start">Start shift</button></div>';
     openModal(html, { cls: "briefing" });
     $("btn-start").onclick = () => {
@@ -958,8 +1033,17 @@
       }
       const m = openModal(html, opts);
       m.setAttribute("aria-label", isChat ? "Internal chat from " + ev.from : ev.title || "Decision");
+      if (isChat) inboxAdd(ev.from, null, "them", ev.text);
       m.querySelectorAll("[data-choice]").forEach((b) => {
-        b.onclick = () => { closeModal(); m.removeAttribute("aria-label"); resolve(ev.choices.find((c) => c.id === b.dataset.choice)); };
+        b.onclick = () => {
+          const choice = ev.choices.find((c) => c.id === b.dataset.choice);
+          closeModal(); m.removeAttribute("aria-label");
+          if (isChat) {
+            inboxAdd(ev.from, null, "me", choice.label.replace(/^["“]|["”]$/g, ""));
+            (choice.lines || []).forEach((l) => inboxAdd(ev.from, null, "them", l.text.replace(/^[^:"]{1,24}:\s*/, "").replace(/^["“]|["”]$/g, "")));
+          }
+          resolve(choice);
+        };
       });
     });
   }
@@ -1266,6 +1350,12 @@
       b.addEventListener("click", () => showTab(b.dataset.tab));
     });
     // Manual drawer (narrow screens).
+    $("btn-messages").addEventListener("click", () => setMessengerOpen(!isMessengerOpen()));
+    $("messenger-close").addEventListener("click", () => { setMessengerOpen(false); $("btn-messages").focus({ preventScroll: true }); });
+    document.addEventListener("pointerdown", (e) => {
+      if (!isMessengerOpen() || e.target.closest("#messenger, #btn-messages")) return;
+      setMessengerOpen(false);
+    });
     const toggleManual = () => setManualOpen(!document.body.classList.contains("manual-open"));
     $("manual-toggle").addEventListener("click", toggleManual);
     $("manual-fab").addEventListener("click", toggleManual);
@@ -1356,6 +1446,7 @@
   }
   function onEscape() {
     if (loginOpen()) { if (!$("howto").hidden) toggleHowto(false); return; }
+    if (isMessengerOpen()) { setMessengerOpen(false); return; }
     if (document.body.classList.contains("manual-open")) { setManualOpen(false); return; }
     // Only dismissible dialogs (those with a Cancel button) close on Escape.
     const cancel = isModalOpen() && document.getElementById("btn-cancel");
