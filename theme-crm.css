@@ -490,3 +490,48 @@ body.on-call #screen .live-dot { background: #5fe07e; animation: live-pulse 1.4s
 @media (prefers-reduced-motion: reduce) {
   #screen .stamp, #screen .rating { transform: none !important; }
 }
+
+/* ---------- 7. Calmer icons, clean corners, smooth progress bars ---------- */
+/* Ringing / dialling icons: a soft pulse instead of a rattle */
+#screen .ch.ringing .ch-icon, #screen .dial.live .dial-icon { animation: soft-pulse 1.6s ease-in-out infinite; }
+#screen .ch.ringing .ch-icon::before, #screen .ch.ringing .ch-icon::after { animation: ring 2s ease-out infinite; border-width: 1px; opacity: .6; }
+#screen .ch.ringing .ch-icon::after { animation-delay: 1s; }
+@keyframes soft-pulse { 0%, 100% { transform: none; box-shadow: 0 0 0 0 rgba(224, 162, 28, .35); } 50% { transform: scale(1.04); box-shadow: 0 0 0 4px rgba(224, 162, 28, 0); } }
+
+/* Corners: the window frame clips its title bar, so the gradient follows
+   the frame's inner curve exactly; no bevel line under the title. */
+#screen .panel { box-shadow: var(--sh-1); }
+#screen .panel-title, #screen .modal::before, #screen .toast::after,
+#login .login-form::before, #login .howto::before, #screen .scan-label::before { border-radius: 0; }
+#screen .modal, #screen .toast, #screen .scan-label, #login .login-form, #login .howto { overflow: hidden; }
+#screen .modal { overflow-y: auto; overflow-x: hidden; }
+#screen .modal::before { border-radius: 5px 5px 0 0; }   /* matches the modal's inner radius while it scrolls */
+
+/* Smooth progress bars: inset track, continuous glossy fill, rounded ends */
+#screen .gauge, #screen .dial-bar {
+  height: 10px; border: 1px solid #8f9aab; border-radius: 6px; background: linear-gradient(180deg, #e3e7ed, #f7f9fb);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .18); overflow: hidden;
+}
+#screen .gauge-fill {
+  border-radius: 6px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .55) 0%, rgba(255, 255, 255, .15) 45%, rgba(0, 0, 0, .06) 55%, rgba(0, 0, 0, 0) 100%),
+    var(--gc, #3cb24f) !important;
+}
+#screen .gauge-target { top: 1px; bottom: 1px; width: 2px; background: #fff; opacity: .9; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); }
+#screen .dial-bar { margin-top: 7px; }
+#screen .dial-bar i {
+  width: 35%; border-radius: 6px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .1) 50%, rgba(0, 0, 0, .05)), var(--accent-solid);
+  animation: glide 1.4s ease-in-out infinite;
+}
+@keyframes glide { 0% { transform: translateX(-110%); } 100% { transform: translateX(300%); } }
+#screen .scan-label::after {
+  height: 10px; border-radius: 6px; border-color: #8f9aab; background-color: #eef1f5;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .1) 50%, rgba(0, 0, 0, .05)), linear-gradient(var(--accent-solid), var(--accent-solid));
+  background-size: 35% 100%; background-repeat: no-repeat; animation: marquee 1.4s ease-in-out infinite;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .18);
+}
+@media (prefers-reduced-motion: reduce) {
+  #screen .ch.ringing .ch-icon, #screen .dial.live .dial-icon { animation: none !important; }
+}
