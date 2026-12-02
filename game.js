@@ -502,7 +502,11 @@
   // real layer is already hidden, so game state never waits for it.
   function spawnModalGhost(layer, m) {
     if (FX.fast()) return;
-    const rect = m.getBoundingClientRect();
+    // Positions are relative to the monitor screen, which contains the dialog layer.
+    const host = $("screen") || document.body;
+    const box = host.getBoundingClientRect();
+    const r = m.getBoundingClientRect();
+    const rect = { left: r.left - box.left, top: r.top - box.top, width: r.width, height: r.height };
     const cs = getComputedStyle(layer);
     const ghost = el("div", "modal-ghost");
     ghost.setAttribute("aria-hidden", "true");
@@ -516,7 +520,7 @@
     });
     Object.assign(copy.style, { position: "fixed", left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px", margin: "0" });
     ghost.appendChild(copy);
-    document.body.appendChild(ghost);
+    host.appendChild(ghost);
     copy.scrollTop = m.scrollTop;
     setTimeout(() => ghost.remove(), FX.reduced() ? 220 : 260);
     if (ui.lastFocus && document.contains(ui.lastFocus) && !ui.lastFocus.disabled) ui.lastFocus.focus({ preventScroll: true });
