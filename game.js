@@ -1236,6 +1236,58 @@
     });
   }
 
+  // ---------- Sign-in screen (presentation) ----------
+  // Shown over the briefing at load. Signing in plays a short boot sequence,
+  // then reveals the briefing. Verified.setFast() removes it at once.
+  function loginOpen() {
+    const box = $("login");
+    return !!box && !box.hidden;
+  }
+  function initLogin() {
+    const box = $("login");
+    if (!box) return;
+    $("login-day").textContent = String(state.day.title).split("—")[0].trim();
+    $("login-queue").textContent = state.day.calls.length;
+    $("btn-login").onclick = signIn;
+    $("btn-howto").onclick = () => toggleHowto(true);
+    $("btn-howto-close").onclick = () => toggleHowto(false);
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.target.closest("#howto, #btn-howto")) { e.preventDefault(); signIn(); }
+    });
+    $("btn-login").focus({ preventScroll: true });
+  }
+  function toggleHowto(open) {
+    $("howto").hidden = !open;
+    $("login-form").hidden = open;
+    $("btn-howto").setAttribute("aria-expanded", String(open));
+    (open ? $("btn-howto-close") : $("btn-howto")).focus({ preventScroll: true });
+  }
+  async function signIn() {
+    const box = $("login");
+    if (!loginOpen() || box.classList.contains("busy")) return;
+    box.classList.add("busy");
+    $("btn-login").disabled = true;
+    $("btn-login").textContent = "Signing in…";
+    const steps = $("login-steps");
+    for (const text of ["Verifying credentials", "Loading today's rules", "Connecting to the queue"]) {
+      const li = el("li", "", esc(text));
+      steps.appendChild(li);
+      await FX.wait(420, 120);
+      li.classList.add("done");
+    }
+    await FX.wait(260, 80);
+    box.classList.add("out");
+    await FX.wait(320, 160);
+    closeLogin();
+  }
+  function closeLogin() {
+    const box = $("login");
+    if (!box || box.hidden) return;
+    box.hidden = true;
+    const start = document.getElementById("btn-start");
+    if (start) start.focus({ preventScroll: true });
+  }
+
   // ---------- Layout helpers (presentation) ----------
   function showTab(tab) {
     document.body.dataset.tab = tab;
@@ -1253,17 +1305,20 @@
     $("manual-toggle").setAttribute("aria-expanded", String(open));
   }
   function onEscape() {
+    if (loginOpen()) { if (!$("howto").hidden) toggleHowto(false); return; }
     if (document.body.classList.contains("manual-open")) { setManualOpen(false); return; }
     // Only dismissible dialogs (those with a Cancel button) close on Escape.
     const cancel = isModalOpen() && document.getElementById("btn-cancel");
     if (cancel) cancel.click();
   }
   function trapFocus(e) {
-    if (!isModalOpen()) return;
-    const items = Array.from($("modal").querySelectorAll("button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex='-1'])"));
+    const root = loginOpen() ? $("login") : isModalOpen() ? $("modal") : null;
+    if (!root) return;
+    const items = Array.from(root.querySelectorAll("button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex='-1'])"))
+      .filter((n) => !n.closest("[hidden]"));
     if (!items.length) return;
     const first = items[0], last = items[items.length - 1];
-    if (!$("modal").contains(document.activeElement)) { e.preventDefault(); first.focus(); return; }
+    if (!root.contains(document.activeElement)) { e.preventDefault(); first.focus(); return; }
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
@@ -1377,7 +1432,7 @@
   // ---------- Public API (console + tests) ----------
   window.Verified = {
     state,
-    setFast() { state.lineDelay = 0; document.documentElement.classList.add("fx-off"); },
+    setFast() { state.lineDelay = 0; document.documentElement.classList.add("fx-off"); closeLogin(); },
     debug: toggleDebug,
     validate: () => validateDay(state.day),
     ask: askQuestion,
@@ -1387,6 +1442,7 @@
 
   bindInput();
   startDay(0);
+  initLogin();
   state.validation = validateDay(state.day);
   if (state.validation.length) console.warn("[Verified] Data validation problems:\n" + state.validation.join("\n"));
   else console.info("[Verified] Data validation OK. Debug mode: press ` or F2, or run Verified.debug() in the console.");

@@ -134,6 +134,52 @@
         <div id="modal" class="modal" role="dialog" aria-modal="true"></div>
       </div>
 
+      <!-- Sign-in screen shown before the shift (presentation only) -->
+      <section id="login" aria-labelledby="login-title">
+        <div class="login-brand">
+          <div class="login-logo">
+            <span class="brand-mark" aria-hidden="true">N</span>
+            <span class="login-company">NOVEX</span>
+          </div>
+          <h1 class="login-word" id="login-title"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Verified</h1>
+          <p class="login-tagline">Identity verification desk — internal tool</p>
+          <ul class="login-facts" aria-label="Today">
+            <li><span>Desk</span><b>7</b></li>
+            <li><span>Shift</span><b id="login-day">Day 1</b></li>
+            <li><span>Callers queued</span><b id="login-queue">8</b></li>
+          </ul>
+          <p class="login-motto">"Every caller is a journey." — Greg Pellham, Team Lead</p>
+        </div>
+
+        <div class="login-card">
+          <div class="login-form" id="login-form">
+            <div class="eyebrow">Novex internal systems</div>
+            <h2>Sign in to the verification desk</h2>
+            <label class="login-field"><span>Agent ID</span><input type="text" value="AGT-0007" readonly></label>
+            <label class="login-field"><span>Password</span><input type="password" value="correcthorse" readonly></label>
+            <p class="login-hint"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Your password expires in 2 days. It was set 88 days ago.</p>
+            <button class="btn primary big" id="btn-login" type="button">Sign in</button>
+            <button class="login-link" id="btn-howto" type="button" aria-expanded="false" aria-controls="howto">How to play</button>
+            <ol class="login-steps" id="login-steps" aria-live="polite"></ol>
+          </div>
+
+          <div class="howto" id="howto" hidden>
+            <h3>How to play</h3>
+            <ol>
+              <li>Each caller says they own a Novex account and asks for something risky. Decide whether they really are the holder.</li>
+              <li>Read the <b>customer file</b> and today's <b>rules</b> in the procedure manual. The rules change every morning.</li>
+              <li>You get <b>three verification questions</b> per call. Leaked data (name, date of birth, address, phone digits) proves nothing; questions about the account's own history do.</li>
+              <li><b>Check log</b>, <b>Call back</b> and the <b>verification email</b> give more evidence, but every action costs time and the queue keeps growing.</li>
+              <li>Then <b>Approve</b>, <b>Deny</b>, <b>Escalate to security</b> or <b>Freeze</b> the account. A freeze needs a real reason.</li>
+              <li>Eight callers per shift. Keep customers happy, keep the line moving, and do not lose money to fraud. Your manager reviews everything at the end.</li>
+            </ol>
+            <button class="btn" id="btn-howto-close" type="button">Back to sign in</button>
+          </div>
+        </div>
+
+        <footer class="login-foot">Novex Internal Systems · Access is monitored and recorded · Handbook v3.2</footer>
+      </section>
+
       <!-- Debug overlay (toggle with the ` key or Verified.debug() in the console) -->
       <aside id="debug" class="hidden"></aside>
 

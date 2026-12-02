@@ -891,6 +891,89 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
 }
 
 
+/* ---------- 17b. Sign-in screen ---------- */
+#login {
+  position: absolute; inset: 0; z-index: 70;
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(360px, .9fr); grid-template-rows: 1fr auto;
+  background: var(--bg-0); color: var(--text);
+  animation: fade 200ms var(--ease) both;
+}
+#login[hidden] { display: none; }
+#login.out { animation: fade-out 300ms var(--ease) both; }
+.login-brand {
+  display: flex; flex-direction: column; justify-content: center; gap: var(--s-4);
+  padding: var(--s-6) clamp(24px, 6cqw, 96px);
+  background: var(--bg-1); border-right: 1px solid var(--line);
+}
+.login-logo { display: flex; align-items: center; gap: 10px; }
+.login-logo .brand-mark { width: 32px; height: 32px; font-size: 15px; }
+.login-company { font-size: var(--fs-md); font-weight: 600; letter-spacing: .12em; color: var(--text-2); }
+.login-word {
+  display: flex; align-items: center; gap: 14px; margin: var(--s-2) 0 0;
+  font-size: clamp(40px, 6cqw, 72px); font-weight: 700; letter-spacing: -.02em; line-height: 1; color: var(--text);
+}
+.login-word .ic { width: .8em; height: .8em; color: var(--accent); stroke-width: 1.8; }
+.login-tagline { margin: 0; font-size: var(--fs-lg); color: var(--text-2); }
+.login-facts { display: flex; gap: var(--s-2); margin: var(--s-3) 0 0; padding: 0; list-style: none; flex-wrap: wrap; }
+.login-facts li { display: flex; flex-direction: column; gap: 2px; min-width: 110px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-2); }
+.login-facts span { font-size: var(--fs-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.login-facts b { font: 600 var(--fs-lg) var(--mono); font-variant-numeric: tabular-nums; }
+.login-motto { margin: var(--s-4) 0 0; font-size: var(--fs-body); color: var(--text-3); font-style: italic; }
+
+.login-card { display: flex; align-items: center; justify-content: center; padding: var(--s-6) var(--s-5); overflow-y: auto; }
+.login-form, .howto { width: 100%; max-width: 380px; animation: rise 200ms var(--ease) both; }
+.login-form[hidden], .howto[hidden] { display: none; }
+.login-form h2 { margin: 0 0 var(--s-5); font-size: var(--fs-xl); font-weight: 600; }
+.login-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: var(--s-4); }
+.login-field span { font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
+.login-field input {
+  height: 38px; padding: 0 12px; border-radius: var(--r-md);
+  background: var(--bg-1); border: 1px solid var(--line-3); color: var(--text);
+  font: 500 var(--fs-md) var(--mono); letter-spacing: .02em;
+}
+.login-field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.login-hint { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 var(--s-5); padding: 8px 10px; border-radius: var(--r-md); background: var(--warn-soft); border: 1px solid var(--warn-line); font-size: var(--fs-sm); color: var(--text-2); }
+.login-hint .ic { width: 14px; height: 14px; margin-top: 2px; color: var(--warn); }
+#login .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 34px; padding: 0 14px; border-radius: var(--r-md); font-weight: 500; font-size: var(--fs-body);
+  background: transparent; border: 1px solid var(--line-3); color: var(--text);
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+#login .btn:hover:not(:disabled) { background: var(--bg-3); }
+#login .btn.primary { width: 100%; height: 40px; font-size: var(--fs-md); background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-solid); }
+#login .btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-solid) 88%, #fff); }
+#login .btn:disabled { opacity: .7; cursor: progress; }
+.login-link {
+  display: block; margin: var(--s-3) auto 0; padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none;
+  font-size: var(--fs-body); color: var(--accent); text-decoration: underline; text-underline-offset: 3px;
+}
+.login-link:hover { color: var(--text); }
+.login-steps { margin: var(--s-4) 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.login-steps li { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-3); animation: fade 160ms var(--ease) both; }
+.login-steps li::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line-3); border-top-color: var(--accent); animation: spin .7s linear infinite; flex: none; }
+.login-steps li.done { color: var(--text-2); }
+.login-steps li.done::before { content: "✓"; display: grid; place-items: center; border: 0; color: var(--good); font-size: 12px; font-weight: 700; animation: none; }
+
+.howto { max-width: 460px; }
+.howto h3 { margin: 0 0 var(--s-3); font-size: var(--fs-xl); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); }
+.howto ol { margin: 0 0 var(--s-5); padding-left: 20px; display: grid; gap: 8px; font-size: var(--fs-body); line-height: 1.55; color: var(--text-2); }
+.howto li::marker { color: var(--text-3); font-family: var(--mono); }
+.howto b { color: var(--text); font-weight: 600; }
+
+.login-foot { grid-column: 1 / -1; padding: 10px var(--s-5); border-top: 1px solid var(--line); font-size: var(--fs-sm); color: var(--text-3); text-align: center; background: var(--bg-1); }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@container screen (max-width: 900px) {
+  #login { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; overflow-y: auto; }
+  .login-brand { border-right: 0; border-bottom: 1px solid var(--line); padding: var(--s-5); }
+  .login-motto { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-steps li::before { animation: none; }
+}
+
 /* ==========================================================================
    18. Call-centre scene around the screen
    Decorative only (aria-hidden). It shows on viewports large enough to keep
