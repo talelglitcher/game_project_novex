@@ -18,3 +18,6 @@ Press `F2` (or `` ` ``), or run `Verified.debug()` in the console, to show the h
 
 ## Disclaimer
 Everything is fictional: the exchange, customers, phone numbers, addresses, devices and amounts. The game teaches players to spot fraud signals; it does not describe real techniques for bypassing verification.
+
+## Credits
+Interface icons are from [Lucide](https://lucide.dev) (ISC License), inlined as SVG in `index.html`.
