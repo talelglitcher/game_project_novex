@@ -1,5 +1,5 @@
 /*
- * Verified — game data.
+ * Know Your Caller — game data.
  * Everything here is fictional: the exchange, customers, numbers, addresses, devices and amounts.
  * Phone numbers use reserved fictional ranges, IPs use documentation ranges, emails use the .example TLD.
  *

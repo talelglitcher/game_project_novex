@@ -1,5 +1,5 @@
 /*
- * Verified — game engine.
+ * Know Your Caller — game engine.
  * Reads everything from window.GAME_DATA (data.js). No call, profile or rule is hard-coded here.
  */
 (function () {
@@ -1494,6 +1494,6 @@
   startDay(0);
   initLogin();
   state.validation = validateDay(state.day);
-  if (state.validation.length) console.warn("[Verified] Data validation problems:\n" + state.validation.join("\n"));
-  else console.info("[Verified] Data validation OK. Debug mode: press ` or F2, or run Verified.debug() in the console.");
+  if (state.validation.length) console.warn("[Know Your Caller] Data validation problems:\n" + state.validation.join("\n"));
+  else console.info("[Know Your Caller] Data validation OK. Debug mode: press ` or F2, or run Verified.debug() in the console.");
 })();

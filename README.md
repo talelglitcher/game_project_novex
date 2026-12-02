@@ -1,4 +1,4 @@
-# Verified (working title)
+# Know Your Caller
 
 A browser decision game. You are a verification agent at the support desk of **Novex**, a fictional crypto exchange. Call after call, decide whether the caller is really the account holder: genuine stressed customers, fraudsters with leaked data, coached impostors, scam victims and a fake "colleague from security". Inspired by the gameplay loop of *Papers, Please*.
 
