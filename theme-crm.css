@@ -667,3 +667,5 @@ body.call-ringing #call-panel, body.call-ringing #dossier-panel {
   #screen .toasts { transition: right 420ms var(--spring), opacity 300ms; }
   body.manual-open #screen .toasts { right: calc(62px + min(460px, 46%) + 16px); }
 }
+/* The call window and the customer file only pop in once a call is answered */
+#app.booting #call-panel, #app.booting #dossier-panel { animation: none; }
