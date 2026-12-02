@@ -267,32 +267,32 @@
     const p = state.call.profile;
     let i = 0;
     const n = () => ' style="--i:' + (i++) + '"';
-    // kv rows: [label, value (escaped html), field key]
+    // kv rows: [label, value (escaped html), field key, data value shown in monospace]
     const kv = (rows) => '<dl class="kv">' + rows.map((r) =>
-      '<div class="row"' + (r[2] ? ' data-field="' + r[2] + '"' : "") + "><dt" + n() + ">" + r[0] + "</dt><dd" + n() + ">" + r[1] + "</dd></div>").join("") + "</dl>";
+      '<div class="row"' + (r[2] ? ' data-field="' + r[2] + '"' : "") + "><dt" + n() + ">" + r[0] + "</dt><dd" + (r[3] ? ' class="mono"' : "") + n() + ">" + r[1] + "</dd></div>").join("") + "</dl>";
 
     let html = '<div class="file-head" data-field="name"' + n() + '><div class="avatar" aria-hidden="true">' + esc(initials(p.name)) + "</div>" +
       '<div class="file-id"><div class="name">' + esc(p.name) + '</div><div class="sub">' + esc(p.id) + " · " + esc(p.country) + "</div></div>" +
       '<div class="file-balance"><label>Balance</label><b>' + money(p.balance) + "</b></div></div>";
     html += '<div class="request-card"' + n() + "><label>" + icon("alert") + "Pending request</label><p>" + esc(state.call.request.label) + "</p></div>";
     html += '<section class="fsec"' + n() + "><h4>Identity</h4>" + kv([
-      ["Date of birth", esc(p.dob), "dob"],
+      ["Date of birth", esc(p.dob), "dob", true],
       ["Country", esc(p.country)],
       ["Address", esc(p.address), "address"]
     ]) + "</section>";
     html += '<section class="fsec"' + n() + "><h4>Account &amp; security</h4>" + kv([
-      ["Account created", esc(p.accountCreated), "accountCreated"],
+      ["Account created", esc(p.accountCreated), "accountCreated", true],
       ["2FA", p.twoFA ? '<span class="tag on">ACTIVE</span>' : '<span class="tag off">OFF</span>'],
-      ["Registered phone", esc(p.phone), "phone"],
+      ["Registered phone", esc(p.phone), "phone", true],
       ["Registered email", esc(p.email)],
-      ["Balance", money(p.balance)],
-      ["First deposit", money(p.firstDeposit.amount) + " on " + esc(p.firstDeposit.date), "firstDeposit"]
+      ["Balance", money(p.balance), null, true],
+      ["First deposit", money(p.firstDeposit.amount) + " on " + esc(p.firstDeposit.date), "firstDeposit", true]
     ]) + "</section>";
     html += '<section class="fsec" data-field="devices"' + n() + '><h4>Known devices</h4><ul class="dev-list">' +
       p.knownDevices.map((d) => "<li>" + esc(d) + "</li>").join("") + "</ul></section>";
     html += '<section class="fsec"' + n() + "><h4>Last login</h4>" + kv([
-      ["Time", esc(p.lastLogin.time)],
-      ["IP", esc(p.lastLogin.ip)],
+      ["Time", esc(p.lastLogin.time), null, true],
+      ["IP", esc(p.lastLogin.ip), null, true],
       ["Country", esc(p.lastLogin.country)],
       ["Device", esc(p.lastLogin.device), "devices"]
     ]) + "</section>";
@@ -310,8 +310,8 @@
     if (state.cs && state.cs.logChecked) {
       const l = state.call.log;
       html += '<div class="logbox' + (ui.freshLog ? " fresh" : "") + '"><h4>' + icon("log") + "Session log — this call</h4>" + kv([
-        ["Time", esc(l.time)],
-        ["IP", esc(l.ip)],
+        ["Time", esc(l.time), null, true],
+        ["IP", esc(l.ip), null, true],
         ["Country", esc(l.country)],
         ["Device", esc(l.device)],
         ["Note", esc(l.note)]
