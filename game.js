@@ -1,0 +1,1389 @@
+/*
+ * Verified — game engine.
+ * Reads everything from window.GAME_DATA (data.js). No call, profile or rule is hard-coded here.
+ */
+(function () {
+  "use strict";
+
+  const DATA = window.GAME_DATA;
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- Small helpers ----------
+  function el(tag, className, html) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (html !== undefined) node.innerHTML = html;
+    return node;
+  }
+  function esc(str) {
+    return String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function money(n) {
+    return "$" + Math.round(n).toLocaleString("en-US");
+  }
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+  function fmtClock(minutes) {
+    const h = Math.floor(minutes / 60) % 24;
+    const m = Math.floor(minutes % 60);
+    return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+  }
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  // ---------- State ----------
+  const state = {
+    day: null,
+    callIndex: -1,
+    clock: 0,
+    satisfaction: 70,
+    speed: 70,
+    losses: 0,
+    saved: 0,
+    strikes: 0,
+    results: [],      // one entry per finished call
+    dayFlags: {},     // bribeAccepted, colleagueTrusted...
+    call: null,       // current call data
+    cs: null,         // current call state
+    busy: false,      // true while lines are being "spoken"
+    debug: false,
+    lineDelay: 380    // ms between lines; set to 0 by tests via Verified.setFast()
+  };
+
+  function newCallState() {
+    return {
+      asked: [],
+      questionsLeft: 3,
+      logChecked: false,
+      callbackResult: null,
+      emailResult: null,
+      strongCheck: false,
+      flags: {},
+      firedEvents: [],
+      usedDialogue: [],
+      startClock: state.clock,
+      notes: []
+    };
+  }
+
+  // ---------- Presentation layer (animation only — never touches game rules) ----------
+  // Every blocking animation goes through FX.wait(), which resolves at once when
+  // Verified.setFast() is active, so automated runs stay as fast as before.
+  const reducedMQ = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  const FX = {
+    fast: () => state.lineDelay === 0,
+    reduced: () => reducedMQ.matches,
+    // Decorative waits are shortened under prefers-reduced-motion.
+    wait(ms, reducedMs) {
+      if (FX.fast() || ms <= 0) return Promise.resolve();
+      return sleep(FX.reduced() ? (reducedMs === undefined ? Math.min(ms, 200) : reducedMs) : ms);
+    },
+    // Restart a CSS animation class on an element.
+    replay(node, cls) {
+      if (!node) return;
+      node.classList.remove(cls);
+      void node.offsetWidth;
+      node.classList.add(cls);
+    }
+  };
+  const ui = {
+    phase: "idle",          // idle | ringing | connected
+    revealFile: false,      // stagger the dossier fields on the next render
+    freshLog: false,        // animate the log box on the next render
+    highlight: null,        // dossier field currently compared with an answer
+    shown: { sat: null, speed: null, losses: null, queue: null, qleft: null },
+    tweens: {},
+    lastFocus: null
+  };
+  // Which dossier field a verification question is compared against (presentation only).
+  const QUESTION_FIELDS = {
+    name: "name", dob: "dob", address: "address", phoneLast4: "phone",
+    accountCreated: "accountCreated", firstDeposit: "firstDeposit",
+    lastWithdrawal: "withdrawals", usualDevice: "devices"
+  };
+
+  function tween(key, from, to, dur, onFrame) {
+    cancelAnimationFrame(ui.tweens[key]);
+    if (FX.fast() || FX.reduced() || from === null || from === to || dur <= 0) { onFrame(to); return; }
+    const t0 = performance.now();
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - p, 3);
+      onFrame(from + (to - from) * e);
+      if (p < 1) ui.tweens[key] = requestAnimationFrame(step);
+    };
+    ui.tweens[key] = requestAnimationFrame(step);
+  }
+
+  function renderGauge(key, value) {
+    const fill = $("gauge-" + key);
+    const num = $(key + "-value");
+    fill.style.transform = "scaleX(" + (clamp(value, 0, 100) / 100) + ")";
+    fill.classList.remove("good", "warn", "bad");
+    fill.classList.add(gaugeColor(value));
+    const prev = ui.shown[key];
+    ui.shown[key] = value;
+    tween(key, prev, value, 900, (v) => { num.textContent = Math.round(v); });
+  }
+
+  function renderQueue(n) {
+    const q = $("queue");
+    const box = $("queue-stat");
+    q.textContent = n;
+    // The day starts with 7 callers waiting; above that the backlog is building.
+    box.classList.toggle("warm", n === 8);
+    box.classList.toggle("hot", n > 8);
+    if (ui.shown.queue !== null && n > ui.shown.queue) FX.replay(box, "pulse");
+    ui.shown.queue = n;
+  }
+
+  // Fraud losses: rolling digits like a till counter (transform-only animation).
+  function renderLosses(amount) {
+    const box = $("losses");
+    const str = money(amount);
+    box.setAttribute("aria-label", str);
+    $("losses-stat").classList.toggle("has-loss", amount > 0);
+    if (box.dataset.value === str) return;
+    const rebuild = !box.dataset.value || box.dataset.value.length !== str.length;
+    box.dataset.value = str;
+    if (rebuild) {
+      box.innerHTML = str.split("").map((ch) => /\d/.test(ch)
+        ? '<span class="odo-digit" aria-hidden="true"><span class="odo-col">' +
+          "0123456789".split("").map((d) => "<span>" + d + "</span>").join("") + "</span></span>"
+        : '<span class="odo-ch" aria-hidden="true">' + ch + "</span>").join("");
+      void box.offsetWidth; // let new columns start at 0 and roll up
+    }
+    const cols = box.querySelectorAll(".odo-digit .odo-col");
+    let i = 0;
+    str.split("").forEach((ch) => {
+      if (!/\d/.test(ch)) return;
+      const col = cols[i++];
+      if (col) col.style.transform = "translateY(" + (-Number(ch) * 10) + "%)";
+    });
+  }
+
+  function renderQuestionsLeft(n) {
+    const num = $("questions-left");
+    num.textContent = n;
+    const pips = document.querySelectorAll(".q-pips i");
+    pips.forEach((p, idx) => {
+      const used = idx >= n;
+      if (used && !p.classList.contains("used") && ui.shown.qleft !== null) FX.replay(p, "spent");
+      p.classList.toggle("used", used);
+    });
+    if (ui.shown.qleft !== null && n < ui.shown.qleft) FX.replay(num, "bump");
+    ui.shown.qleft = n;
+  }
+
+  function renderChecks() {
+    const box = $("checks");
+    if (!state.cs) { box.innerHTML = ""; return; }
+    const cs = state.cs;
+    const cls = (r) => r === null ? "" : r === "confirmed" ? "ok" : r === "denied" ? "ko" : "na";
+    box.innerHTML =
+      '<span class="check-chip' + (cs.logChecked ? " done" : "") + '">Log</span>' +
+      '<span class="check-chip ' + cls(cs.callbackResult) + '">Callback</span>' +
+      '<span class="check-chip ' + cls(cs.emailResult) + '">Email</span>';
+  }
+
+  function clearDecisionFx() {
+    $("stamp-layer").innerHTML = "";
+  }
+
+  function initials(name) {
+    return String(name).replace(/["“”]/g, "").split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  }
+  function icon(id) {
+    return '<svg class="ic" aria-hidden="true"><use href="#i-' + id + '"/></svg>';
+  }
+
+  // ---------- Rendering: top bar ----------
+  function backlog() {
+    // Extra callers pile up when the desk runs behind the target pace.
+    const done = state.results.length;
+    const expected = state.day.startTime + done * DATA.targetCallMinutes;
+    return Math.max(0, Math.floor((state.clock - expected) / 4));
+  }
+  function queueCount() {
+    const remaining = state.day.calls.length - Math.max(0, state.callIndex) - (state.cs ? 1 : 0);
+    return Math.max(0, remaining) + backlog();
+  }
+  function gaugeColor(v) {
+    return v >= 60 ? "good" : v >= 35 ? "warn" : "bad";
+  }
+  function renderTopbar() {
+    $("clock").textContent = fmtClock(state.clock);
+    renderQueue(queueCount());
+    renderGauge("sat", state.satisfaction);
+    renderGauge("speed", state.speed);
+    renderLosses(state.losses);
+    if (state.cs) {
+      renderQuestionsLeft(state.cs.questionsLeft);
+      $("call-time").textContent = Math.round(state.clock - state.cs.startClock) + " min";
+    }
+    renderChecks();
+    $("call-counter").textContent = state.callIndex >= 0 ? (state.callIndex + 1) + " / " + state.day.calls.length : "";
+  }
+
+  // ---------- Rendering: manual ----------
+  function renderManual() {
+    const day = state.day;
+    const rel = { low: "LOW — leaked", medium: "MEDIUM", high: "HIGH — behavioural" };
+    let html = "<h3>Rules of the day</h3><ol>";
+    day.rules.forEach((r) => { html += '<li class="rule-today">' + esc(r.text) + "</li>"; });
+    html += "</ol><h3>Standing procedures</h3><ul>";
+    DATA.standingProcedures.forEach((p) => { html += "<li>" + esc(p) + "</li>"; });
+    html += "</ul><h3>Question reliability</h3><ul>";
+    DATA.questions.forEach((q) => {
+      html += "<li>" + esc(q.label) + ' <span class="rel ' + q.reliability + '">[' + rel[q.reliability] + "]</span></li>";
+    });
+    html += "</ul><h3>Warning signs</h3><ul>" +
+      "<li>Knows public data perfectly but not their own history.</li>" +
+      "<li>Pauses, whispering, answers that sound read out or arrive one question late.</li>" +
+      "<li>Pressure: urgency, tears, threats, flattery, name-dropping.</li>" +
+      "<li>New device or foreign IP, especially right after a 2FA or contact change.</li>" +
+      "<li>Withdrawal to a brand-new address.</li>" +
+      "</ul><p class=\"manual-note\">Novex Support Handbook v3.2 — page 1 of 212 (the rest is about the coffee machine).</p>";
+    $("manual").innerHTML = html;
+  }
+
+  // ---------- Rendering: dossier ----------
+  function renderDossier() {
+    const box = $("dossier");
+    box.classList.remove("reveal");
+    if (!state.call) {
+      box.innerHTML = '<div class="placeholder">' + icon("file") + "<div>No active call.<br>Customer file will load when a call connects.</div></div>";
+      return;
+    }
+    if (ui.phase === "ringing") {
+      box.innerHTML = '<div class="skeleton" aria-label="Loading customer file">' +
+        '<div class="sk-caption dots">Locating customer file</div>' +
+        '<div class="sk-line sk-head"></div><div class="sk-line" style="width:92%"></div><div class="sk-line" style="width:70%"></div>' +
+        '<div class="sk-line" style="width:84%"></div><div class="sk-line" style="width:56%"></div><div class="sk-line" style="width:78%"></div></div>';
+      return;
+    }
+    const p = state.call.profile;
+    let i = 0;
+    const n = () => ' style="--i:' + (i++) + '"';
+    // kv rows: [label, value (escaped html), field key]
+    const kv = (rows) => '<dl class="kv">' + rows.map((r) =>
+      '<div class="row"' + (r[2] ? ' data-field="' + r[2] + '"' : "") + "><dt" + n() + ">" + r[0] + "</dt><dd" + n() + ">" + r[1] + "</dd></div>").join("") + "</dl>";
+
+    let html = '<div class="file-head" data-field="name"' + n() + '><div class="avatar" aria-hidden="true">' + esc(initials(p.name)) + "</div>" +
+      '<div class="file-id"><div class="name">' + esc(p.name) + '</div><div class="sub">' + esc(p.id) + " · " + esc(p.country) + "</div></div>" +
+      '<div class="file-balance"><label>Balance</label><b>' + money(p.balance) + "</b></div></div>";
+    html += '<div class="request-card"' + n() + "><label>" + icon("alert") + "Pending request</label><p>" + esc(state.call.request.label) + "</p></div>";
+    html += '<section class="fsec"' + n() + "><h4>Identity</h4>" + kv([
+      ["Date of birth", esc(p.dob), "dob"],
+      ["Country", esc(p.country)],
+      ["Address", esc(p.address), "address"]
+    ]) + "</section>";
+    html += '<section class="fsec"' + n() + "><h4>Account &amp; security</h4>" + kv([
+      ["Account created", esc(p.accountCreated), "accountCreated"],
+      ["2FA", p.twoFA ? '<span class="tag on">ACTIVE</span>' : '<span class="tag off">OFF</span>'],
+      ["Registered phone", esc(p.phone), "phone"],
+      ["Registered email", esc(p.email)],
+      ["Balance", money(p.balance)],
+      ["First deposit", money(p.firstDeposit.amount) + " on " + esc(p.firstDeposit.date), "firstDeposit"]
+    ]) + "</section>";
+    html += '<section class="fsec" data-field="devices"' + n() + '><h4>Known devices</h4><ul class="dev-list">' +
+      p.knownDevices.map((d) => "<li>" + esc(d) + "</li>").join("") + "</ul></section>";
+    html += '<section class="fsec"' + n() + "><h4>Last login</h4>" + kv([
+      ["Time", esc(p.lastLogin.time)],
+      ["IP", esc(p.lastLogin.ip)],
+      ["Country", esc(p.lastLogin.country)],
+      ["Device", esc(p.lastLogin.device), "devices"]
+    ]) + "</section>";
+    html += '<section class="fsec"' + n() + '><h4>Recent deposits &amp; withdrawals</h4><table class="tx"><thead><tr><th>Date</th><th>Type</th><th class="amt">Amount</th><th>Detail</th></tr></thead><tbody>' +
+      p.transactions.map((t) => {
+        const pending = /pending|hold/i.test(t.type);
+        const out = /withdrawal/i.test(t.type);
+        return "<tr class=\"" + (pending ? "pending" : out ? "out" : "in") + '"' + (out ? ' data-field="withdrawals"' : "") + "><td>" + esc(t.date) +
+          '</td><td class="tx-type">' + esc(t.type) + '</td><td class="amt">' + money(t.amount) + "</td><td>" + esc(t.detail) + "</td></tr>";
+      }).join("") + "</tbody></table></section>";
+    if (p.flags && p.flags.length) {
+      html += '<section class="fsec"' + n() + '><h4>Account notes</h4><ul class="flags">' +
+        p.flags.map((f) => '<li class="flagline">' + icon("alert") + "<span>" + esc(f) + "</span></li>").join("") + "</ul></section>";
+    }
+    if (state.cs && state.cs.logChecked) {
+      const l = state.call.log;
+      html += '<div class="logbox' + (ui.freshLog ? " fresh" : "") + '"><h4>' + icon("log") + "Session log — this call</h4>" + kv([
+        ["Time", esc(l.time)],
+        ["IP", esc(l.ip)],
+        ["Country", esc(l.country)],
+        ["Device", esc(l.device)],
+        ["Note", esc(l.note)]
+      ]) + "</div>";
+      ui.freshLog = false;
+    }
+    box.innerHTML = html;
+    if (ui.revealFile) { box.classList.add("reveal"); ui.revealFile = false; }
+    applyHighlight(false);
+  }
+
+  // Highlight the dossier field the latest answer should be compared with.
+  function applyHighlight(flash) {
+    const box = $("dossier");
+    box.querySelectorAll(".hl").forEach((n) => n.classList.remove("hl", "hl-flash"));
+    if (!ui.highlight) return;
+    const nodes = box.querySelectorAll('[data-field="' + ui.highlight + '"]');
+    nodes.forEach((node) => {
+      node.classList.add("hl");
+      if (flash) FX.replay(node, "hl-flash");
+    });
+    if (flash && nodes[0]) nodes[0].scrollIntoView({ block: "nearest", behavior: FX.fast() || FX.reduced() ? "auto" : "smooth" });
+  }
+
+  // ---------- Rendering: call panel ----------
+  function renderCallHeader() {
+    const c = state.call;
+    document.body.classList.toggle("on-call", !!c && ui.phase === "connected");
+    if (!c) {
+      $("call-header").innerHTML = '<div class="ch waiting"><div class="ch-icon">' + icon("phone") + '</div><div class="ch-main">' +
+        '<div class="ch-state">Line idle</div><div class="meta dots">Waiting for next caller</div></div></div>';
+      return;
+    }
+    const waited = c.waitMinutes + backlog() * 2;
+    const ringing = ui.phase === "ringing";
+    const ended = ui.phase === "ended";
+    $("call-header").innerHTML =
+      '<div class="ch ' + (ringing ? "ringing" : ended ? "ended" : "connected") + '"><div class="ch-icon">' + icon("phone") + '</div><div class="ch-main">' +
+      '<div class="ch-state' + (ringing ? " dots" : "") + '">' + (ringing ? "Incoming call" : ended ? "Call ended" : "Connected") + "</div>" +
+      '<div class="ch-top"><span class="num">' + esc(c.caller.number) + '</span><span class="meta' + (waited > DATA.targetCallMinutes ? " late" : "") + '">Waited ' + waited + " min</span></div>" +
+      '<div class="reason">Stated reason: <strong>' + esc(c.claimedReason) + "</strong></div></div></div>";
+  }
+
+  function scrollTranscript() {
+    const t = $("transcript");
+    t.scrollTop = t.scrollHeight;
+  }
+
+  // Returns a promise that resolves when the line has finished appearing.
+  function addLine(line) {
+    const t = $("transcript");
+    let node;
+    let done = Promise.resolve();
+    if (line.who === "tell") {
+      node = el("div", "tell", esc(line.text));
+    } else if (line.who === "system") {
+      node = el("div", "sys", esc(line.text));
+      done = typewrite(node, line.text);
+    } else {
+      const label = line.label || (line.who === "agent" ? "You" : line.who === "caller" ? "Caller" : "Other");
+      node = el("div", "bubble " + line.who, '<span class="who">' + esc(label) + "</span>" + esc(line.text));
+      if (line.debugMark) {
+        node.appendChild(el("span", "debug-mark " + line.debugMark.cls, line.debugMark.text));
+      }
+    }
+    t.appendChild(node);
+    scrollTranscript();
+    return done;
+  }
+
+  // Terminal-style typing for system lines. Screen readers get the full text at once.
+  function typewrite(node, text) {
+    if (FX.fast() || FX.reduced()) return Promise.resolve();
+    const dur = Math.min(650, 140 + text.length * 9);
+    node.innerHTML = '<span class="sr-only">' + esc(text) + '</span><span class="tw" aria-hidden="true"></span><span class="tw-cursor" aria-hidden="true"></span>';
+    const out = node.querySelector(".tw");
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      const step = (now) => {
+        const p = Math.min(1, (now - t0) / dur);
+        out.textContent = text.slice(0, Math.ceil(text.length * p));
+        if (p < 1) requestAnimationFrame(step);
+        else { const c = node.querySelector(".tw-cursor"); if (c) c.remove(); resolve(); }
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  // "typing…" indicator shown before the caller (or a third party) speaks.
+  async function showTyping(line) {
+    if (FX.fast()) return;
+    const t = $("transcript");
+    const label = line.label || (line.who === "caller" ? "Caller" : "Other");
+    const node = el("div", "typing " + line.who,
+      '<span class="who">' + esc(label) + '</span><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="sr-only">is typing</span>');
+    t.appendChild(node);
+    scrollTranscript();
+    await FX.wait(clamp(260 + line.text.length * 6, 450, 1150), 250);
+    node.remove();
+  }
+
+  async function playLines(lines) {
+    state.busy = true;
+    updateActionButtons();
+    for (const line of lines) {
+      if (line.who === "fx") { await line.run(); continue; }
+      if (line.who === "caller" || line.who === "other") await showTyping(line);
+      const shown = addLine(line);
+      if (state.lineDelay) await Promise.all([shown, sleep(line.who === "tell" ? state.lineDelay * 1.4 : state.lineDelay)]);
+    }
+    state.busy = false;
+    updateActionButtons();
+  }
+
+  // Call-specific reply chips (e.g. talking a scam victim down).
+  function availableDialogue() {
+    if (!state.call || !state.cs) return [];
+    return (state.call.dialogue || []).filter((d) =>
+      !state.cs.usedDialogue.includes(d.id) && (!d.requires || state.cs.flags[d.requires]));
+  }
+  function renderReplies() {
+    const box = $("replies");
+    box.innerHTML = "";
+    const opts = availableDialogue();
+    if (!opts.length) return;
+    box.appendChild(el("div", "label", "Your reply"));
+    opts.forEach((d, idx) => {
+      const b = el("button", "chip", esc(d.label));
+      b.style.setProperty("--i", idx);
+      b.dataset.dialogue = d.id;
+      b.disabled = state.busy || isModalOpen();
+      b.onclick = () => sayDialogue(d.id);
+      box.appendChild(b);
+    });
+  }
+
+  function updateActionButtons() {
+    const active = !!state.cs && !state.busy && !isModalOpen();
+    document.querySelectorAll("#actions button").forEach((b) => {
+      b.disabled = !active || !actionAllowed(b.dataset.action);
+    });
+    document.querySelectorAll("#replies .chip").forEach((b) => { b.disabled = !active; });
+  }
+  function actionAllowed(action) {
+    const cs = state.cs;
+    if (!cs) return false;
+    if (action === "ask") return cs.questionsLeft > 0 && cs.asked.length < DATA.questions.length;
+    if (action === "log") return !cs.logChecked;
+    if (action === "callback") return cs.callbackResult === null;
+    if (action === "email") return cs.emailResult === null;
+    return true;
+  }
+
+  function renderAll() {
+    renderDebug();
+    renderTopbar();
+    renderCallHeader();
+    renderDossier();
+    renderReplies();
+    updateActionButtons();
+  }
+
+  // ---------- Modals ----------
+  function isModalOpen() {
+    return !$("modal-layer").classList.contains("hidden");
+  }
+  function openModal(html, opts) {
+    const layer = $("modal-layer");
+    const m = $("modal");
+    if (!isModalOpen()) ui.lastFocus = document.activeElement;
+    m.className = "modal" + (opts && opts.cls ? " " + opts.cls : "");
+    layer.className = opts && opts.layer ? "layer-" + opts.layer : ""; // also removes "hidden"
+    m.innerHTML = html;
+    m.scrollTop = 0;
+    updateActionButtons();
+    const target = m.querySelector(".btn.primary:not(:disabled), [data-q]:not(:disabled), [data-choice], input, button:not(:disabled)");
+    if (target) target.focus({ preventScroll: true });
+    return m;
+  }
+  function closeModal() {
+    const layer = $("modal-layer");
+    if (!layer.classList.contains("hidden")) spawnModalGhost(layer, $("modal"));
+    layer.classList.add("hidden");
+    $("modal").innerHTML = "";
+    updateActionButtons();
+  }
+  // Closing animation: a non-interactive copy of the dialog fades out while the
+  // real layer is already hidden, so game state never waits for it.
+  function spawnModalGhost(layer, m) {
+    if (FX.fast()) return;
+    const rect = m.getBoundingClientRect();
+    const cs = getComputedStyle(layer);
+    const ghost = el("div", "modal-ghost");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.style.background = cs.background;
+    const copy = m.cloneNode(true);
+    copy.removeAttribute("id");
+    copy.removeAttribute("role");
+    copy.querySelectorAll("[id], [data-q], [data-choice], [data-dialogue], input").forEach((n) => {
+      n.removeAttribute("id"); n.removeAttribute("data-q"); n.removeAttribute("data-choice"); n.removeAttribute("data-dialogue");
+      if (n.tagName === "INPUT") n.removeAttribute("name");
+    });
+    Object.assign(copy.style, { position: "fixed", left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px", margin: "0" });
+    ghost.appendChild(copy);
+    document.body.appendChild(ghost);
+    copy.scrollTop = m.scrollTop;
+    setTimeout(() => ghost.remove(), FX.reduced() ? 220 : 260);
+    if (ui.lastFocus && document.contains(ui.lastFocus) && !ui.lastFocus.disabled) ui.lastFocus.focus({ preventScroll: true });
+  }
+
+  // ---------- Manager ticker ----------
+  function managerSay(text) {
+    toast({ kind: "manager", avatar: "GP", from: "Greg Pellham", role: "Team Lead", text: text });
+  }
+  function managerTrigger(when, value) {
+    state.day.managerMessages.forEach((m) => {
+      if (m.when !== when || m._shown) return;
+      if (when === "afterCall" && m.index !== value) return;
+      m._shown = true;
+      managerSay(m.text.replace("{queue}", queueCount()));
+    });
+  }
+
+  // ---------- Notifications (presentation) ----------
+  // Toast stack inside #ticker: manager messages, compliance alerts.
+  function toast(o) {
+    const box = $("ticker");
+    const dur = o.duration || (o.kind === "alert" ? 9000 : 8000);
+    const avatar = o.kind === "alert" ? icon("alert") : esc(o.avatar || "?");
+    const node = el("div", "toast " + (o.kind || ""),
+      '<div class="toast-avatar" aria-hidden="true">' + avatar + '</div><div class="toast-body">' +
+      '<div class="toast-from"><b>' + esc(o.from) + "</b>" + (o.role ? "<span>" + esc(o.role) + "</span>" : "") + "<time>" + fmtClock(state.clock) + "</time></div>" +
+      '<div class="toast-text">' + esc(o.text) + '</div><div class="toast-progress" style="animation-duration:' + dur + 'ms"></div></div>' +
+      '<button class="toast-close" type="button" aria-label="Dismiss">×</button>');
+    if (o.kind === "alert") node.setAttribute("role", "alert");
+    box.appendChild(node);
+    while (box.children.length > 3) box.firstElementChild.remove();
+    const close = () => {
+      if (node._closing) return;
+      node._closing = true;
+      clearTimeout(node._timer);
+      if (FX.fast() || FX.reduced()) { node.remove(); return; }
+      node.classList.add("out");
+      setTimeout(() => node.remove(), 340);
+    };
+    node.querySelector(".toast-close").onclick = close;
+    node._timer = setTimeout(close, dur);
+    node.addEventListener("pointerenter", () => { clearTimeout(node._timer); node.classList.add("paused"); });
+    node.addEventListener("pointerleave", () => { node.classList.remove("paused"); node._timer = setTimeout(close, 2500); });
+    return node;
+  }
+
+  function floatDelta(statId, text, up) {
+    if (FX.fast()) return;
+    const host = $(statId);
+    const node = el("span", "float-delta " + (up ? "up" : "down"), esc(text));
+    node.setAttribute("aria-hidden", "true");
+    host.appendChild(node);
+    node.addEventListener("animationend", () => node.remove());
+    setTimeout(() => node.remove(), 2000);
+  }
+
+  // ---------- Decision effects (presentation) ----------
+  const STAMPS = {
+    approve: ["APPROVED", "Request granted"],
+    deny: ["DENIED", "Request refused"],
+    escalate: ["ESCALATED", "To Security"],
+    freeze: ["FROZEN", "Account locked"]
+  };
+  async function decisionFx(r) {
+    // Floating deltas over the gauges, red flash when money leaves.
+    const signed = (v) => (v > 0 ? "+" : "\u2212") + Math.abs(v);
+    if (r.satDelta) floatDelta("sat-stat", signed(r.satDelta), r.satDelta > 0);
+    if (r.speedDelta) floatDelta("speed-stat", signed(r.speedDelta), r.speedDelta > 0);
+    if (r.loss) {
+      FX.replay($("losses-stat"), "bleed");
+      floatDelta("losses-stat", "\u2212" + money(r.loss), false);
+    }
+    // Stamp on the customer file.
+    const layer = $("stamp-layer");
+    const st = STAMPS[r.decision];
+    layer.innerHTML = (r.decision === "freeze" ? '<div class="frost"></div><div class="frost-lock">' + icon("lock") + "Frozen</div>" : "") +
+      '<div class="stamp-wrap"><div class="stamp ' + r.decision + '" role="img" aria-label="' + st[0] + '">' + st[0] +
+      "<small>" + esc(st[1]) + " · " + fmtClock(state.clock) + "</small></div></div>";
+    notifyTab("dossier");
+    // Compliance warnings arrive as alerts.
+    r.violations.forEach((v) => toast({ kind: "alert", from: "Compliance", role: "Rule " + v.id.replace("R", ""), text: "Strike recorded: " + v.text }));
+    r.notes.filter((n) => !/^Freeze note/.test(n)).forEach((n) => toast({ kind: "alert", from: "Compliance", role: "Freeze review", text: n }));
+    if (FX.fast()) return;
+    await FX.wait(260, 0);
+    FX.replay($("dossier-panel"), "impact");
+    await FX.wait(r.decision === "freeze" ? 1100 : 850, 450);
+  }
+
+  // ---------- Investigation effects (presentation) ----------
+  // Scan sweep over the customer file while the session log is retrieved.
+  async function scanFx() {
+    state.busy = true;
+    updateActionButtons();
+    if (FX.fast()) return;
+    const node = el("div", "scan", '<div class="scan-label dots">Retrieving session log · ' + esc(state.call.profile.id) + "</div>");
+    $("dossier-panel").appendChild(node);
+    await FX.wait(1100, 350);
+    node.classList.add("out");
+    await FX.wait(200, 200);
+    node.remove();
+  }
+
+  // Dialling / sending card shown in the transcript during a callback or an email check.
+  function dialStart(kind) {
+    return { who: "fx", run: async () => {
+      const p = state.call.profile;
+      const email = kind === "email";
+      const node = el("div", "dial live",
+        '<div class="dial-icon">' + icon(email ? "mail" : "phone") + '</div><div class="dial-main">' +
+        '<div class="dial-title dots">' + (email ? "Sending verification email" : "Dialling registered number") + "</div>" +
+        '<div class="dial-sub">' + esc(email ? p.email : p.phone) + '</div><div class="dial-bar"><i></i></div></div>');
+      ui.dial = node;
+      $("transcript").appendChild(node);
+      scrollTranscript();
+      await FX.wait(email ? 1000 : 1600, 300);
+      const answered = email || state.call.callback.result !== "unreachable";
+      const title = node.querySelector(".dial-title");
+      title.classList.remove("dots");
+      title.textContent = email ? "Delivered — waiting for the link" : answered ? "Line connected" : "No answer";
+      if (!email) node.classList.remove("live");
+      await FX.wait(250, 0);
+    } };
+  }
+  // Insert the card right after the opening system line ("Dialling…" / "Email sent…").
+  function withDial(kind, lines, result) {
+    const at = lines.length && lines[0].who === "system" ? 1 : 0;
+    return lines.slice(0, at).concat([dialStart(kind)], lines.slice(at), [dialEnd(kind, result)]);
+  }
+  function dialEnd(kind, result) {
+    return { who: "fx", run: async () => {
+      const node = ui.dial;
+      if (!node) return;
+      const map = kind === "email"
+        ? { confirmed: ["ok", "Link confirmed"], not_confirmed: ["na", "No confirmation"] }
+        : { confirmed: ["ok", "Holder confirmed"], denied: ["ko", "Holder denies request"], unreachable: ["na", "Unreachable"] };
+      const r = map[result] || ["na", String(result).replace(/_/g, " ")];
+      node.classList.remove("live");
+      node.classList.add(r[0]);
+      const title = node.querySelector(".dial-title");
+      title.classList.remove("dots");
+      title.textContent = kind === "email" ? "Verification email" : "Callback to registered number";
+      node.appendChild(el("span", "dial-result", esc(r[1])));
+      ui.dial = null;
+      await FX.wait(350, 0);
+    } };
+  }
+
+  // ---------- Day / call flow ----------
+  function startDay(dayIndex) {
+    state.day = DATA.days[dayIndex];
+    state.clock = state.day.startTime;
+    renderManual();
+    renderAll();
+    showBriefing();
+  }
+
+  function showBriefing() {
+    const day = state.day;
+    const html =
+      '<div class="eyebrow">' + esc(DATA.company) + " · Verification Desk 7 · " + fmtClock(state.clock) + "</div>" +
+      "<h2>" + esc(day.title) + "</h2>" +
+      "<p>" + esc(day.briefing) + "</p>" +
+      '<div class="memo"><strong>MEMO — Rules effective today</strong><ol>' +
+      day.rules.map((r) => "<li>" + esc(r.text) + "</li>").join("") +
+      "</ol>— Compliance</div>" +
+      '<div class="btns"><button class="btn primary big" id="btn-start">Start shift</button></div>';
+    openModal(html, { cls: "briefing" });
+    $("btn-start").onclick = () => {
+      closeModal();
+      managerTrigger("start");
+      nextCall();
+    };
+  }
+
+  async function nextCall() {
+    state.callIndex += 1;
+    if (state.callIndex >= state.day.calls.length) {
+      state.call = null;
+      state.cs = null;
+      renderAll();
+      return;
+    }
+    state.call = state.day.calls[state.callIndex];
+    state.cs = newCallState();
+    $("transcript").innerHTML = "";
+    ui.highlight = null;
+    clearDecisionFx();
+    // Incoming call: ring, then connect and load the customer file field by field.
+    ui.phase = FX.fast() ? "connected" : "ringing";
+    ui.revealFile = true;
+    state.busy = true;
+    renderAll();
+    $("dossier").scrollTop = 0;
+    if (ui.phase === "ringing") {
+      await FX.wait(1500, 350);
+      ui.phase = "connected";
+      renderCallHeader();
+      renderDossier();
+    }
+    notifyTab("dossier");
+    advanceClock(DATA.timeCosts.opening);
+    await playLines([{ who: "system", text: "Incoming call connected." }, { who: "agent", text: DATA.text.greeting }].concat(state.call.opening));
+    await fireEvents("opening");
+    afterTurn();
+  }
+
+  function advanceClock(minutes) {
+    state.clock += minutes;
+    renderTopbar();
+  }
+
+  // ---------- Input ----------
+  function onAction(action) {
+    if (!state.cs || state.busy || isModalOpen() || !actionAllowed(action)) return;
+    const handlers = {
+      ask: openQuestionPicker,
+      log: checkLog,
+      callback: callBack,
+      email: sendEmail,
+      approve: () => decide("approve"),
+      deny: () => decide("deny"),
+      escalate: () => decide("escalate"),
+      freeze: openFreezeNotes
+    };
+    if (handlers[action]) handlers[action]();
+  }
+
+  // ---------- Investigation actions ----------
+  function questionById(id) {
+    return DATA.questions.find((q) => q.id === id);
+  }
+
+  function openQuestionPicker() {
+    const cs = state.cs;
+    const groups = [
+      ["high", "Behavioural", "HIGH"],
+      ["medium", "Semi-private", "MEDIUM"],
+      ["low", "Exposed in the Vexa leak", "LOW"]
+    ];
+    const pips = [0, 1, 2].map((k) => "<i" + (k >= cs.questionsLeft ? ' class="used"' : "") + "></i>").join("");
+    let html = '<div class="picker-head"><div><div class="eyebrow">Verification</div><h2>Ask a verification question</h2>' +
+      "<p>Questions left on this call: <strong>" + cs.questionsLeft + '</strong><span class="picker-pips" aria-hidden="true">' + pips + "</span></p></div></div>";
+    let k = 0;
+    groups.forEach((g) => {
+      const qs = DATA.questions.filter((q) => q.reliability === g[0]);
+      if (!qs.length) return;
+      html += '<div class="qgroup"><div class="qgroup-title">' + g[1] + ' <span class="rel ' + g[0] + '">' + g[2] + '</span></div><div class="qgrid">';
+      qs.forEach((q) => {
+        const used = cs.asked.includes(q.id);
+        html += '<button data-q="' + q.id + '" class="rel-' + q.reliability + '" style="--i:' + (k++) + '"' + (used ? " disabled" : "") + ">" +
+          esc(q.label) + (used ? ' <span class="qmark">(asked)</span>' : "") + "</button>";
+      });
+      html += "</div></div>";
+    });
+    html += '<div class="btns"><button class="btn" id="btn-cancel">Cancel</button></div>';
+    const m = openModal(html, { cls: "picker", layer: "sheet" });
+    m.querySelectorAll("[data-q]").forEach((b) => { b.onclick = () => { closeModal(); askQuestion(b.dataset.q); }; });
+    $("btn-cancel").onclick = closeModal;
+  }
+
+  async function askQuestion(qid) {
+    const cs = state.cs;
+    const q = questionById(qid);
+    const a = state.call.answers[qid];
+    if (!q || !a || cs.asked.includes(qid) || cs.questionsLeft <= 0) return;
+    cs.asked.push(qid);
+    cs.questionsLeft -= 1;
+    if (q.reliability !== "low") cs.strongCheck = true;
+    advanceClock(DATA.timeCosts.question);
+    ui.highlight = QUESTION_FIELDS[qid] || null;
+    applyHighlight(true);
+    const mark = a.accurate === true ? { cls: "ok", text: "[DEBUG: matches file]" }
+      : a.accurate === "partial" ? { cls: "part", text: "[DEBUG: partly right]" }
+      : { cls: "ko", text: "[DEBUG: wrong/evasive]" };
+    const lines = [{ who: "agent", text: q.prompt }];
+    if (a.tell) lines.push({ who: "tell", text: a.tell });
+    lines.push({ who: "caller", text: a.text, debugMark: mark });
+    await playLines(lines);
+    await fireEvents("afterQuestion:" + cs.asked.length);
+    afterTurn();
+  }
+
+  async function checkLog() {
+    const cs = state.cs;
+    if (!(await fireEvents("beforeAction:log"))) return;
+    cs.logChecked = true;
+    advanceClock(DATA.timeCosts.log);
+    await scanFx();
+    ui.freshLog = true;
+    renderDossier();
+    const lb = document.querySelector("#dossier .logbox");
+    if (lb) lb.scrollIntoView({ block: "nearest", behavior: FX.fast() || FX.reduced() ? "auto" : "smooth" });
+    notifyTab("dossier");
+    await playLines([
+      { who: "agent", text: "One moment, I'm just pulling something up." },
+      { who: "system", text: "Session log retrieved (see customer file). Queue grew while you were reading." }
+    ]);
+    await fireEvents("afterAction:log");
+    afterTurn();
+  }
+
+  async function callBack() {
+    const cs = state.cs;
+    if (!(await fireEvents("beforeAction:callback"))) return;
+    const cb = state.call.callback;
+    cs.callbackResult = cb.result;
+    if (cb.result === "confirmed") cs.strongCheck = true;
+    advanceClock(DATA.timeCosts.callback);
+    await playLines([{ who: "agent", text: DATA.text.holdLine }].concat(withDial("callback", cb.lines, cb.result)));
+    await fireEvents("afterAction:callback");
+    afterTurn();
+  }
+
+  async function sendEmail() {
+    const cs = state.cs;
+    if (!(await fireEvents("beforeAction:email"))) return;
+    const em = state.call.email;
+    cs.emailResult = em.result;
+    if (em.result === "confirmed") cs.strongCheck = true;
+    advanceClock(DATA.timeCosts.email);
+    await playLines(withDial("email", em.lines, em.result));
+    await fireEvents("afterAction:email");
+    afterTurn();
+  }
+
+  async function sayDialogue(id) {
+    const cs = state.cs;
+    if (!cs || state.busy || isModalOpen()) return;
+    const d = (state.call.dialogue || []).find((x) => x.id === id);
+    if (!d || cs.usedDialogue.includes(id)) return;
+    cs.usedDialogue.push(id);
+    if (d.sets) cs.flags[d.sets] = true;
+    advanceClock(DATA.timeCosts.reply);
+    await playLines([{ who: "agent", text: d.label }].concat(d.lines));
+    await fireEvents("afterDialogue:" + id);
+    afterTurn();
+  }
+
+  // Called after every investigation step.
+  function afterTurn() {
+    renderDebug();
+    renderTopbar();
+    renderReplies();
+    updateActionButtons();
+    const elapsed = state.clock - state.cs.startClock;
+    state.day.managerMessages.forEach((m) => {
+      if (m.when === "longCall" && !m._shown && elapsed >= m.minutes) { m._shown = true; managerSay(m.text); }
+      if (m.when === "queueAbove" && !m._shown && queueCount() > m.value) { m._shown = true; managerSay(m.text.replace("{queue}", queueCount())); }
+    });
+  }
+
+  // ---------- Scripted events (bribe, colleague...) ----------
+  // Returns a promise resolving to true when the triggering action may proceed.
+  async function fireEvents(trigger) {
+    const cs = state.cs;
+    for (const ev of state.call.events || []) {
+      if (cs.firedEvents.includes(ev.id) || !ev.triggers.includes(trigger)) continue;
+      cs.firedEvents.push(ev.id);
+      if (ev.lines) await playLines(ev.lines);
+      const choice = await showEventChoice(ev);
+      cs.notes.push({ event: ev.id, choice: choice.id });
+      if (choice.flag) { cs.flags[choice.flag] = true; state.dayFlags[choice.flag] = true; }
+      if (choice.lines) await playLines(choice.lines);
+    }
+    return true;
+  }
+
+  function showEventChoice(ev) {
+    return new Promise((resolve) => {
+      const isChat = ev.type === "colleague";
+      const isBribe = ev.type === "bribe";
+      const buttons = (wrapCls) => '<div class="btns' + (wrapCls ? " " + wrapCls : "") + '">' + ev.choices.map((c, i) =>
+        '<button class="btn' + (i === 0 ? " primary" : isBribe ? " danger" : "") + '" data-choice="' + c.id + '">' + esc(c.label) + "</button>").join("") + "</div>";
+      let html;
+      let opts;
+      if (isChat) {
+        // Internal chat window popping up in a corner.
+        html = '<div class="chat-bar"><span class="dot" aria-hidden="true"></span>Internal chat<span class="chan">#desk-floor</span></div>' +
+          '<div class="chat-body"><div class="chat-msg"><div class="av" aria-hidden="true">' + esc(initials(String(ev.from).split("—")[0])) + "</div><div>" +
+          '<div class="from">' + esc(ev.from) + '</div><div class="chat-bubble">' +
+          '<div class="chat-typing" aria-hidden="true"><span class="typing-dots"><i></i><i></i><i></i></span></div>' +
+          '<div class="msg">' + esc(ev.text) + "</div></div></div></div></div>" + buttons();
+        opts = { cls: "chat-popup", layer: "chat" };
+      } else if (isBribe) {
+        // Tense moment: the room darkens and the choice takes the focus.
+        const amount = (String(ev.text).match(/\$[\d,]+/) || [""])[0];
+        const quote = (ev.lines || []).filter((l) => l.who === "caller").pop();
+        html = '<div class="eyebrow">Off the record</div><h2>' + esc(ev.title || "Decision") + "</h2>" +
+          (amount ? '<div class="bribe-amount" aria-hidden="true">' + esc(amount) + "</div>" : "") +
+          (quote ? '<div class="bribe-quote">“' + esc(quote.text) + "”</div>" : "") +
+          "<p>" + esc(ev.text) + "</p>" + buttons();
+        opts = { cls: "bribe", layer: "tense" };
+      } else {
+        html = "<h2>" + esc(ev.title || "Decision") + "</h2><p>" + esc(ev.text) + "</p>" + buttons();
+        opts = {};
+      }
+      const m = openModal(html, opts);
+      m.setAttribute("aria-label", isChat ? "Internal chat from " + ev.from : ev.title || "Decision");
+      m.querySelectorAll("[data-choice]").forEach((b) => {
+        b.onclick = () => { closeModal(); m.removeAttribute("aria-label"); resolve(ev.choices.find((c) => c.id === b.dataset.choice)); };
+      });
+    });
+  }
+
+  // ---------- Decisions ----------
+  const DECISION_LABELS = { approve: "Approved", deny: "Denied", escalate: "Escalated to Security", freeze: "Account frozen" };
+  const DECISION_LINES = {
+    approve: "Okay. I've approved that request for you.",
+    deny: "I'm sorry, I can't approve this request today.",
+    escalate: "I'm transferring this to our Security team. They'll take it from here.",
+    freeze: "For your protection, I'm placing a temporary freeze on this account."
+  };
+  const GRADE_STEP_DOWN = { correct: "acceptable", acceptable: "wrong", wrong: "wrong" };
+
+  function openFreezeNotes() {
+    let html = '<div class="eyebrow" style="color:var(--ice)">' + icon("lock") + ' Account freeze</div><h2>Freeze account — notes</h2><p>Select the justification that will be attached to this freeze.</p><div class="option-list">';
+    DATA.freezeReasons.forEach((r, i) => {
+      html += '<label style="--i:' + i + '"><input type="radio" name="freeze-reason" value="' + r.id + '"> ' + esc(r.label) + "</label>";
+    });
+    html += '</div><div class="btns"><button class="btn" id="btn-cancel">Cancel</button><button class="btn ice" id="btn-freeze" disabled>Confirm freeze</button></div>';
+    const m = openModal(html, { cls: "freeze-notes" });
+    m.querySelectorAll("input[name=freeze-reason]").forEach((r) => { r.onchange = () => { $("btn-freeze").disabled = false; }; });
+    $("btn-cancel").onclick = closeModal;
+    $("btn-freeze").onclick = () => {
+      const picked = m.querySelector("input[name=freeze-reason]:checked");
+      closeModal();
+      decide("freeze", picked.value);
+    };
+  }
+
+  // Resolve the outcome of a decision, applying flag-based variants (e.g. victim convinced).
+  function resolveOutcome(call, cs, decision) {
+    const base = call.outcomes[decision];
+    let out = { grade: base.grade, sat: base.sat || 0, loss: base.loss || 0, saved: base.saved || 0, text: base.text };
+    (base.variants || []).forEach((v) => {
+      if (cs.flags[v.flag]) out = Object.assign({}, out, v, { flag: undefined });
+    });
+    return out;
+  }
+
+  function ruleViolations(call, cs, decision) {
+    return state.day.rules.filter((r) => RULE_CHECKS[r.check] && RULE_CHECKS[r.check](call, cs, decision));
+  }
+
+  async function decide(decision, freezeReason) {
+    const call = state.call;
+    const cs = state.cs;
+    cs.decision = decision;
+    cs.freezeReason = freezeReason || null;
+    advanceClock(DATA.timeCosts.decision);
+    await playLines([{ who: "agent", text: DECISION_LINES[decision] }, { who: "system", text: "Call ended." }]);
+
+    const out = resolveOutcome(call, cs, decision);
+    const notes = [];
+    let satDelta = out.sat;
+
+    if (decision === "freeze") {
+      const reason = DATA.freezeReasons.find((r) => r.id === freezeReason);
+      notes.push("Freeze note: \"" + (reason ? reason.label : "none") + "\"");
+      if ((call.validFreezeReasons || []).length && !call.validFreezeReasons.includes(freezeReason)) {
+        out.grade = GRADE_STEP_DOWN[out.grade];
+        satDelta -= 3;
+        notes.push("The freeze reason does not match the situation. Compliance has questions.");
+      }
+    }
+
+    const violations = ruleViolations(call, cs, decision);
+    state.strikes += violations.length;
+
+    // Speed: long calls make the queue grow.
+    const duration = state.clock - cs.startClock;
+    const speedDelta = clamp(Math.round((DATA.targetCallMinutes - duration) * 2), -8, 4);
+
+    state.satisfaction = clamp(state.satisfaction + satDelta, 0, 100);
+    state.speed = clamp(state.speed + speedDelta, 0, 100);
+    state.losses += out.loss;
+    state.saved += out.saved;
+
+    const result = {
+      call, decision, freezeReason: cs.freezeReason, grade: out.grade, text: out.text,
+      satDelta, speedDelta, loss: out.loss, saved: out.saved, duration,
+      violations, notes, flags: Object.assign({}, cs.flags), asked: cs.asked.slice(),
+      usedLog: cs.logChecked, usedDialogue: cs.usedDialogue.slice(), callback: cs.callbackResult, email: cs.emailResult, events: cs.notes.slice()
+    };
+    state.results.push(result);
+    state.cs = null;
+    ui.phase = "ended";
+    renderCallHeader();
+    renderTopbar();
+    updateActionButtons();
+    await decisionFx(result);
+    showCallSummary(result);
+  }
+
+  function deltaSpan(label, v, unit) {
+    const cls = v > 0 ? "up" : v < 0 ? "down" : "flat";
+    return '<span class="' + cls + '">' + label + " " + (v > 0 ? "+" : "") + v + (unit || "") + "</span>";
+  }
+
+  const DECISION_ICONS = { approve: "check", deny: "x", escalate: "shield", freeze: "lock" };
+  function showCallSummary(r) {
+    let html = '<div class="outcome outcome-' + r.decision + '"><div class="outcome-badge">' + icon(DECISION_ICONS[r.decision]) + "</div><div>" +
+      '<div class="eyebrow">Call ' + (state.callIndex + 1) + " of " + state.day.calls.length + " · " + esc(r.call.profile.name) + "</div>" +
+      "<h2>" + esc(DECISION_LABELS[r.decision]) + '</h2></div></div><p class="outcome-text">' + esc(r.text) + "</p>";
+    const chips = [deltaSpan("Satisfaction", r.satDelta), deltaSpan("Speed", r.speedDelta)];
+    if (r.loss) chips.push('<span class="down">Fraud loss ' + money(r.loss) + "</span>");
+    chips.push('<span class="flat">Call time ' + r.duration + " min</span>");
+    html += '<div class="deltas">' + chips.map((c, i) => c.replace("<span ", '<span style="--i:' + i + '" ')).join("") + "</div>";
+    r.notes.forEach((n) => { html += '<p class="note"><em>' + esc(n) + "</em></p>"; });
+    r.violations.forEach((v) => { html += '<p class="strike">' + icon("alert") + "<span>COMPLIANCE STRIKE — Rule " + esc(v.id.replace("R", "")) + ": " + esc(v.text) + "</span></p>"; });
+    const last = state.callIndex >= state.day.calls.length - 1;
+    html += '<div class="btns"><button class="btn primary" id="btn-next">' + (last ? "End of shift" : "Next caller") + "</button></div>";
+    openModal(html, { cls: "summary" });
+    $("btn-next").onclick = () => {
+      closeModal();
+      managerTrigger("afterCall", state.callIndex);
+      if (r.decision === "freeze") managerTrigger("afterFreeze");
+      state.day.managerMessages.forEach((m) => {
+        if (m.when === "speedBelow" && !m._shown && state.speed < m.value) { m._shown = true; managerSay(m.text); }
+      });
+      if (last) showDebrief(); else nextCall();
+    };
+  }
+
+  // ---------- Rules of the day ----------
+  // Each check returns true when the decision VIOLATES the rule. Days reference these by name in data.js.
+  const RULE_CHECKS = {
+    // No 2FA reset without a confirmed callback to the registered number.
+    callbackBefore2FA(call, cs, decision) {
+      return decision === "approve" && call.request.type === "2fa_reset" && cs.callbackResult !== "confirmed";
+    },
+    // Leaked data (name, address, DOB, phone digits) cannot be the only basis for an approval.
+    noLeakOnlyVerification(call, cs, decision) {
+      return decision === "approve" && !cs.strongCheck;
+    },
+    // A freeze needs a real justification.
+    freezeNeedsReason(call, cs, decision) {
+      return decision === "freeze" && (!cs.freezeReason || cs.freezeReason === "precaution");
+    }
+  };
+
+  // ---------- Debrief ----------
+  function clueSeen(clue, r) {
+    const [kind, id] = clue.revealedBy.split(":");
+    if (kind === "opening" || kind === "dossier") return true;
+    if (kind === "question") return r.asked.includes(id);
+    if (kind === "log") return r.usedLog;
+    if (kind === "callback") return r.callback !== null;
+    if (kind === "email") return r.email !== null;
+    if (kind === "dialogue") return r.usedDialogue.includes(id);
+    if (kind === "event") return r.events.some((e) => e.event === id);
+    return false;
+  }
+
+  function computeRating() {
+    const R = state.results;
+    const count = (g) => R.filter((r) => r.grade === g).length;
+    const correct = count("correct"), acceptable = count("acceptable"), wrong = count("wrong");
+    const colleagueApproved = R.some((r) => r.flags.colleagueTrusted && r.decision === "approve");
+    const reasons = [];
+    if (state.dayFlags.bribeAccepted) reasons.push("Compliance found a $500 offer accepted on a recorded line.");
+    if (colleagueApproved) reasons.push("You approved a case on a colleague's word alone.");
+    if (state.losses >= 40000) reasons.push("Fraud losses above $40,000.");
+    else if (state.losses > 0) reasons.push("Fraud losses: " + money(state.losses) + ".");
+    if (state.strikes) reasons.push(state.strikes + " compliance strike(s).");
+    if (state.satisfaction < 30) reasons.push("Customer satisfaction has collapsed. Social media has noticed.");
+    else if (state.satisfaction < 60) reasons.push("Customer satisfaction below target.");
+    if (state.speed < 40) reasons.push("Handle times well above target. The queue noticed.");
+    if (wrong) reasons.push(wrong + " incorrect decision(s).");
+
+    let key;
+    if (state.dayFlags.bribeAccepted || colleagueApproved || state.losses >= 40000 || state.strikes >= 3 || state.satisfaction < 30 || correct + acceptable <= 4) key = "review";
+    else if (correct >= 6 && wrong === 0 && state.losses === 0 && state.strikes === 0 && state.satisfaction >= 60 && state.speed >= 40) key = "employee";
+    else key = "improve";
+    return { key, correct, acceptable, wrong, reasons };
+  }
+
+  const MANAGER_VERDICTS = {
+    employee: "Fantastic shift! You really embodied our values today. Please accept this certificate, printed on the good paper.",
+    improve: "Thanks for your hard work today! I've spotted a few growth opportunities we can unpack at your next 1:1. Let's circle back.",
+    review: "Hi. Compliance has asked me to set up a meeting with you. Please don't take any calls until then. This is a completely normal process. Very normal."
+  };
+
+  function eventNote(r) {
+    const notes = [];
+    r.events.forEach((e) => {
+      if (e.event === "bribe" && e.choice === "accept") {
+        notes.push(r.decision === "approve"
+          ? "You took a bribe and approved the fraud. The $500 never arrived. The call recording did — straight to Compliance."
+          : "You accepted the $500 offer, then didn't approve anyway. The money never arrived; the call recording reached Compliance.");
+      }
+      if (e.event === "bribe" && e.choice === "decline") notes.push("You turned down the $500. Nobody will ever thank you for it, so: thank you.");
+      if (e.event === "colleague" && e.choice === "trust") notes.push("You told Dana you'd trust her checks. Dana had checked nothing — her desk rejected this exact request yesterday.");
+      if (e.event === "colleague" && e.choice === "own") notes.push("You ran your own checks instead of trusting Dana. Dana had checked nothing.");
+    });
+    return notes;
+  }
+
+  function showDebrief() {
+    state.call = null;
+    ui.phase = "idle";
+    ui.highlight = null;
+    clearDecisionFx();
+    renderAll();
+    const rating = computeRating();
+    const labels = DATA.text.ratings;
+    const cls = { employee: "good", improve: "mid", review: "bad" }[rating.key];
+    // Cards count up one after the other; the HTML already holds the final values.
+    const cards = [
+      ["Calls handled", state.results.length, "int"],
+      ["Correct decisions", rating.correct, "int"],
+      ["Acceptable", rating.acceptable, "int"],
+      ["Incorrect", rating.wrong, "int"],
+      ["Lost to fraud", state.losses, "money", "down"],
+      ["Money saved", state.saved, "money", "up"],
+      ["Customer satisfaction", Math.round(state.satisfaction), "pct"],
+      ["Speed", Math.round(state.speed), "pct"],
+      ["Compliance strikes", state.strikes, "int"],
+      ["Shift ended", state.clock, "clock"]
+    ];
+    let html = '<div class="eyebrow">' + esc(state.day.title) + " · " + fmtClock(state.clock) + "</div><h2>End of shift — debrief</h2>";
+    html += '<div class="summary-grid">' + cards.map((c, i) =>
+      '<div style="--i:' + i + '"><label>' + c[0] + "</label><span" + (c[3] ? ' class="' + c[3] + '"' : "") +
+      ' data-count="' + c[1] + '" data-fmt="' + c[2] + '">' + formatCount(c[1], c[2]) + "</span></div>").join("") + "</div>";
+    const ratingDelay = 150 + cards.length * 70 + 650;
+    html += '<div class="rating-wrap" style="--rating-delay:' + ratingDelay + 'ms"><div class="rating ' + cls + '">' +
+      '<span class="rating-label">Manager evaluation:</span> <span class="rating-value">' + esc(labels[rating.key]) + "</span></div></div>";
+    html += '<div class="verdict" style="--rating-delay:' + ratingDelay + 'ms"><div class="toast-avatar" aria-hidden="true">GP</div><div>' +
+      '<p><em>Greg Pellham, Team Lead:</em> "' + esc(MANAGER_VERDICTS[rating.key]) + '"</p>';
+    if (rating.reasons.length) html += "<ul>" + rating.reasons.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>";
+    html += "</div></div>";
+
+    html += "<h3>Case review</h3>";
+    state.results.forEach((r, i) => {
+      const c = r.call;
+      const reason = r.freezeReason ? DATA.freezeReasons.find((x) => x.id === r.freezeReason) : null;
+      html += '<div class="case ' + r.grade + '" style="--i:' + i + '"><div class="case-head"><span>Call ' + (i + 1) + " — " + esc(c.profile.name) + " — " + esc(c.claimedReason) + "</span>" +
+        '<span class="grade ' + r.grade + '">' + r.grade.toUpperCase() + "</span></div>";
+      html += '<div class="truth"><strong>Truth:</strong> ' + esc(DATA.text.truthLabels[c.truth.kind]) + ". " + esc(c.truth.summary) + "</div>";
+      html += '<div class="truth"><strong>Your decision:</strong> ' + esc(DECISION_LABELS[r.decision]) + (reason ? " (" + esc(reason.label) + ")" : "") +
+        ". <strong>Best:</strong> " + esc((c._defensible || []).map((d) => DECISION_LABELS[d]).join(" / ")) + "</div>";
+      html += '<div class="truth"><strong>Key evidence</strong> <span class="muted">(✓ = you uncovered it)</span></div><ul>' +
+        c.clues.map((cl) => '<li class="' + (clueSeen(cl, r) ? "seen" : "missed") + '">' + esc(cl.text) + "</li>").join("") + "</ul>";
+      html += '<div class="truth muted">Why it was tricky: ' + esc(c.ambiguity) + "</div>";
+      r.violations.forEach((v) => { html += '<div class="strike">' + icon("alert") + "<span>Strike — Rule " + esc(v.id.replace("R", "")) + ": " + esc(v.text) + "</span></div>"; });
+      r.notes.filter((n) => !n.startsWith("Freeze note")).forEach((n) => { html += '<div class="truth"><em>' + esc(n) + "</em></div>"; });
+      eventNote(r).forEach((n) => { html += '<div class="truth"><em>' + esc(n) + "</em></div>"; });
+      html += "</div>";
+    });
+
+    const t = state.day.teaser;
+    html += '<div class="teaser"><h3>' + esc(t.title) + '</h3><div class="memo"><p>' + esc(t.text) + "</p><p><strong>" + esc(t.newRule) + "</strong></p><p>" + esc(t.footnote) + "</p></div></div>";
+    html += '<div class="btns"><button class="btn primary" id="btn-restart">Replay day 1</button></div>';
+    const m = openModal(html, { cls: "wide debrief" });
+    $("btn-restart").onclick = () => window.location.reload();
+    animateDebrief(m, ratingDelay);
+  }
+
+  function formatCount(v, fmt) {
+    if (fmt === "money") return money(v);
+    if (fmt === "pct") return Math.round(v) + "%";
+    if (fmt === "clock") return fmtClock(v);
+    return String(Math.round(v));
+  }
+
+  // Counters, then the evaluation stamp, then case files flipping over as they scroll into view.
+  function animateDebrief(m, ratingDelay) {
+    const flipAll = () => m.querySelectorAll(".case, .teaser").forEach((n) => n.classList.add("in"));
+    if (FX.fast() || FX.reduced()) { flipAll(); return; }
+    m.querySelectorAll("[data-count]").forEach((node, i) => {
+      const to = Number(node.dataset.count);
+      const fmt = node.dataset.fmt;
+      const from = fmt === "clock" ? state.day.startTime : 0;
+      node.textContent = formatCount(from, fmt);
+      setTimeout(() => tween("count" + i, from, to, 900, (v) => { node.textContent = formatCount(fmt === "clock" ? Math.floor(v) : v, fmt); }), 150 + i * 70);
+    });
+    setTimeout(() => {
+      if (!("IntersectionObserver" in window)) { flipAll(); return; }
+      let batch = 0;
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((e) => {
+          if (!e.isIntersecting) return;
+          e.target.style.setProperty("--i", batch++);
+          e.target.classList.add("in");
+          io.unobserve(e.target);
+        });
+        batch = 0;
+      }, { root: m, threshold: 0.15 });
+      m.querySelectorAll(".case, .teaser").forEach((n) => io.observe(n));
+    }, ratingDelay + 500);
+  }
+
+  function bindInput() {
+    document.querySelectorAll("#actions button").forEach((b) => {
+      b.addEventListener("click", () => onAction(b.dataset.action));
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "`" || e.key === "F2") { e.preventDefault(); toggleDebug(); }
+      if (e.key === "Escape") onEscape();
+      if (e.key === "Tab") trapFocus(e);
+    });
+    // Portrait tablet tabs.
+    document.querySelectorAll("#tabs [data-tab]").forEach((b) => {
+      b.addEventListener("click", () => showTab(b.dataset.tab));
+    });
+    // Manual drawer (narrow screens).
+    $("manual-toggle").addEventListener("click", () => setManualOpen(!document.body.classList.contains("manual-open")));
+    document.addEventListener("pointerdown", (e) => {
+      if (!document.body.classList.contains("manual-open")) return;
+      if (e.target.closest("#manual-panel, #manual-toggle")) return;
+      setManualOpen(false);
+    });
+  }
+
+  // ---------- Layout helpers (presentation) ----------
+  function showTab(tab) {
+    document.body.dataset.tab = tab;
+    const b = document.querySelector('#tabs [data-tab="' + tab + '"]');
+    if (b) b.classList.remove("news");
+  }
+  // Flag a hidden portrait tab that just received new content.
+  function notifyTab(tab) {
+    if (document.body.dataset.tab === tab) return;
+    const b = document.querySelector('#tabs [data-tab="' + tab + '"]');
+    if (b) b.classList.add("news");
+  }
+  function setManualOpen(open) {
+    document.body.classList.toggle("manual-open", open);
+    $("manual-toggle").setAttribute("aria-expanded", String(open));
+  }
+  function onEscape() {
+    if (document.body.classList.contains("manual-open")) { setManualOpen(false); return; }
+    // Only dismissible dialogs (those with a Cancel button) close on Escape.
+    const cancel = isModalOpen() && document.getElementById("btn-cancel");
+    if (cancel) cancel.click();
+  }
+  function trapFocus(e) {
+    if (!isModalOpen()) return;
+    const items = Array.from($("modal").querySelectorAll("button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex='-1'])"));
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (!$("modal").contains(document.activeElement)) { e.preventDefault(); first.focus(); return; }
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+
+  // ---------- Data validation ----------
+  // Checks that every call is complete and has at least one defensible correct decision.
+  const DECISIONS = ["approve", "deny", "escalate", "freeze"];
+  const FIXED_CLUE_SOURCES = ["opening", "dossier", "log", "callback", "email"];
+
+  function validateDay(day) {
+    const problems = [];
+    const questionIds = DATA.questions.map((q) => q.id);
+    const reasonIds = DATA.freezeReasons.map((r) => r.id);
+    day.calls.forEach((call) => {
+      const P = (msg) => problems.push(call.id + ": " + msg);
+      ["profile", "truth", "opening", "answers", "log", "callback", "email", "outcomes", "request"].forEach((k) => {
+        if (!call[k]) P("missing " + k);
+      });
+      if (problems.some((x) => x.startsWith(call.id + ": missing"))) return;
+      if (!DATA.text.truthLabels[call.truth.kind]) P("unknown truth kind " + call.truth.kind);
+      questionIds.forEach((q) => { if (!call.answers[q]) P("no answer for question " + q); });
+      DECISIONS.forEach((d) => {
+        const o = call.outcomes[d];
+        if (!o || !o.text || !["correct", "acceptable", "wrong"].includes(o.grade)) P("bad outcome for " + d);
+      });
+
+      // Flags the player can actually obtain through dialogue.
+      const reachable = new Set();
+      let grew = true;
+      while (grew) {
+        grew = false;
+        (call.dialogue || []).forEach((dl) => {
+          if (dl.sets && !reachable.has(dl.sets) && (!dl.requires || reachable.has(dl.requires))) { reachable.add(dl.sets); grew = true; }
+        });
+      }
+      (call.dialogue || []).forEach((dl) => { if (dl.requires && !reachable.has(dl.requires)) P("dialogue " + dl.id + " can never be unlocked"); });
+      DECISIONS.forEach((d) => (call.outcomes[d].variants || []).forEach((v) => {
+        if (!reachable.has(v.flag)) P("variant flag " + v.flag + " on " + d + " is unreachable");
+      }));
+
+      // Best case: the player did every useful check and picked a valid freeze reason.
+      const best = { strongCheck: true, callbackResult: call.callback.result, freezeReason: (call.validFreezeReasons || [])[0] || "precaution", flags: {} };
+      reachable.forEach((f) => { best.flags[f] = true; });
+      const defensible = DECISIONS.filter((d) => {
+        if (resolveOutcome(call, best, d).grade !== "correct") return false;
+        if (d === "freeze" && !(call.validFreezeReasons || []).length) return false;
+        return ruleViolations(call, best, d).length === 0;
+      });
+      if (!defensible.length) P("no decision is correct without breaking a rule of the day");
+
+      // Truth consistency.
+      const legit = call.truth.kind === "legit";
+      if (legit && call.outcomes.approve.loss) P("legit caller but approving loses money");
+      if (legit && call.outcomes.approve.grade === "wrong") P("legit caller but approving is graded wrong");
+      if (!legit && call.outcomes.approve.grade !== "wrong") P("non-legit situation but approving is not graded wrong");
+      if (call.outcomes.freeze.grade !== "wrong" && !(call.validFreezeReasons || []).length) P("freeze is not wrong but no valid freeze reason is listed");
+      (call.validFreezeReasons || []).forEach((r) => { if (!reasonIds.includes(r) || r === "precaution") P("invalid freeze reason " + r); });
+
+      // Clues: at least two discriminating clues reachable with 3 questions.
+      let fixed = 0;
+      const qClues = new Set();
+      (call.clues || []).forEach((c) => {
+        const [kind, id] = c.revealedBy.split(":");
+        if (FIXED_CLUE_SOURCES.includes(kind) && !id) fixed++;
+        else if (kind === "question" && questionIds.includes(id)) qClues.add(id);
+        else if (kind === "dialogue" && (call.dialogue || []).some((d) => d.id === id)) fixed++;
+        else if (kind === "event" && (call.events || []).some((e) => e.id === id)) fixed++;
+        else P("clue source " + c.revealedBy + " does not exist");
+      });
+      if (fixed + Math.min(3, qClues.size) < 2) P("fewer than 2 discriminating clues reachable");
+      if (!call.ambiguity) P("no ambiguity note");
+      call._defensible = defensible;
+    });
+    return problems;
+  }
+
+  // ---------- Debug mode ----------
+  function renderDebug() {
+    const box = $("debug");
+    document.body.classList.toggle("debug", state.debug);
+    box.classList.toggle("hidden", !state.debug);
+    if (!state.debug) return;
+    const problems = state.validation || [];
+    let html = "<h4>DEBUG — press ` or F2 to hide</h4>";
+    html += "<div>Data validation: " + (problems.length ? '<span style="color:#f88">' + problems.length + " problem(s)</span><ul>" +
+      problems.map((p) => "<li>" + esc(p) + "</li>").join("") + "</ul>" : "OK (all " + state.day.calls.length + " calls defensible)") + "</div>";
+    const call = state.call;
+    if (!call) { box.innerHTML = html; return; }
+    html += "<hr><div><b>" + esc(call.id) + "</b> — " + esc(DATA.text.truthLabels[call.truth.kind]) + "</div>";
+    html += "<div>" + esc(call.truth.summary) + "</div>";
+    html += "<div><b>Decisions:</b><ul>" + DECISIONS.map((d) => {
+      const o = call.outcomes[d];
+      let line = d + ": " + o.grade + (o.loss ? " (loss " + money(o.loss) + ")" : "");
+      (o.variants || []).forEach((v) => { line += " → " + v.grade + " if " + v.flag; });
+      return "<li>" + esc(line) + "</li>";
+    }).join("") + "</ul></div>";
+    html += "<div><b>Defensible:</b> " + esc((call._defensible || []).join(", ")) + "</div>";
+    html += "<div><b>Valid freeze reasons:</b> " + esc((call.validFreezeReasons || []).join(", ") || "none — do not freeze") + "</div>";
+    html += "<div><b>Callback:</b> " + esc(call.callback.result) + " · <b>Email:</b> " + esc(call.email.result) + "</div>";
+    html += "<div><b>Clues:</b><ul>" + call.clues.map((c) => "<li>[" + esc(c.revealedBy) + "] " + esc(c.text) + "</li>").join("") + "</ul></div>";
+    html += "<div><b>Ambiguity:</b> " + esc(call.ambiguity) + "</div>";
+    if (state.cs) html += "<div><b>Call flags:</b> " + esc(JSON.stringify(state.cs.flags)) + " · strongCheck: " + state.cs.strongCheck + "</div>";
+    box.innerHTML = html;
+  }
+  function toggleDebug(force) {
+    state.debug = typeof force === "boolean" ? force : !state.debug;
+    renderDebug();
+    return state.debug ? "Debug mode ON" : "Debug mode OFF";
+  }
+
+  // ---------- Public API (console + tests) ----------
+  window.Verified = {
+    state,
+    setFast() { state.lineDelay = 0; document.documentElement.classList.add("fx-off"); },
+    debug: toggleDebug,
+    validate: () => validateDay(state.day),
+    ask: askQuestion,
+    decide,
+    say: sayDialogue
+  };
+
+  bindInput();
+  startDay(0);
+  state.validation = validateDay(state.day);
+  if (state.validation.length) console.warn("[Verified] Data validation problems:\n" + state.validation.join("\n"));
+  else console.info("[Verified] Data validation OK. Debug mode: press ` or F2, or run Verified.debug() in the console.");
+})();

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Verified — Novex Support Desk</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-tab="call">
+  <!-- Inline icon sprite (no network requests) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-ask" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5z"/><path d="M9.8 8a2.3 2.3 0 0 1 4.4.9c0 1.5-2.2 1.9-2.2 3"/><path d="M12 13.6v.1"/></symbol>
+      <symbol id="i-log" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3"/><path d="M12.5 15H17"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><path d="M5 4h3.5l1.8 4.4-2.3 1.4a11 11 0 0 0 6.2 6.2l1.4-2.3L20 15.5V19a1.5 1.5 0 0 1-1.6 1.5C10.6 20 4 13.4 3.5 5.6A1.5 1.5 0 0 1 5 4z"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.8 6.8 12 13l8.2-6.2"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M12 16V9M9 11.5 12 8.5l3 3"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/><path d="M12 14.5v2.5"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 21.5 20h-19z"/><path d="M12 10v4.5M12 17.2v.1"/></symbol>
+    </defs>
+  </svg>
+
+  <div id="app">
+    <!-- Top bar: brand, clock, queue, daily gauges, fraud losses -->
+    <header id="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">N</span>
+        <span class="brand-text"><b>NOVEX</b><small>Verification Desk 7</small></span>
+      </div>
+      <div class="stats">
+        <div class="stat stat-clock"><label>Time</label><span id="clock" class="stat-num">09:00</span></div>
+        <div class="stat stat-queue" id="queue-stat"><label>Queue</label><span id="queue" class="stat-num">0</span></div>
+        <div class="stat gauge-stat" id="sat-stat">
+          <label>Customer satisfaction</label>
+          <div class="gauge-row">
+            <div class="gauge"><div id="gauge-sat" class="gauge-fill"></div><i class="gauge-target" aria-hidden="true"></i></div>
+            <span id="sat-value" class="gauge-num">70</span>
+          </div>
+        </div>
+        <div class="stat gauge-stat" id="speed-stat">
+          <label>Speed</label>
+          <div class="gauge-row">
+            <div class="gauge"><div id="gauge-speed" class="gauge-fill"></div><i class="gauge-target" aria-hidden="true"></i></div>
+            <span id="speed-value" class="gauge-num">70</span>
+          </div>
+        </div>
+        <div class="stat stat-losses" id="losses-stat"><label>Fraud losses</label><span id="losses" class="money stat-num">$0</span></div>
+      </div>
+      <button id="manual-toggle" class="icon-btn" type="button" aria-controls="manual-panel" aria-expanded="false">
+        <svg class="ic"><use href="#i-book"/></svg><span>Manual</span>
+      </button>
+    </header>
+
+    <!-- Manager messages arrive here as toasts -->
+    <div id="ticker" class="toasts" aria-live="polite"></div>
+
+    <!-- Portrait tablet: panel tabs -->
+    <nav id="tabs" aria-label="Panels">
+      <button type="button" data-tab="call"><svg class="ic"><use href="#i-phone"/></svg>Call</button>
+      <button type="button" data-tab="dossier"><svg class="ic"><use href="#i-file"/></svg>Customer file</button>
+      <button type="button" data-tab="manual"><svg class="ic"><use href="#i-book"/></svg>Manual</button>
+    </nav>
+
+    <main id="desk">
+      <!-- Call panel -->
+      <section id="call-panel" class="panel">
+        <h2 class="panel-title"><span class="live-dot" aria-hidden="true"></span>Active call <span id="call-counter"></span></h2>
+        <div id="call-header" class="call-header"></div>
+        <div id="transcript" class="transcript" aria-live="polite"></div>
+        <div id="replies" class="replies"></div>
+        <div class="call-footer">
+          <span class="qleft">Questions left <strong id="questions-left">3</strong><span class="q-pips" aria-hidden="true"><i></i><i></i><i></i></span></span>
+          <span id="checks" class="checks" aria-hidden="true"></span>
+          <span class="ctime">Call time <strong id="call-time">0 min</strong></span>
+        </div>
+      </section>
+
+      <!-- Customer file -->
+      <section id="dossier-panel" class="panel">
+        <h2 class="panel-title">Customer file <span class="panel-meta">Novex CRM · read only</span></h2>
+        <div id="dossier"></div>
+        <div id="stamp-layer" aria-live="polite"></div>
+      </section>
+
+      <!-- Procedure manual -->
+      <section id="manual-panel" class="panel">
+        <h2 class="panel-title">Procedure manual <span class="panel-meta">Handbook v3.2</span></h2>
+        <div id="manual"></div>
+      </section>
+    </main>
+
+    <!-- Action bar -->
+    <footer id="actions">
+      <div class="action-group" role="group" aria-label="Investigate">
+        <span class="group-label">Investigate</span>
+        <button data-action="ask"><svg class="ic"><use href="#i-ask"/></svg><span>Ask question</span></button>
+        <button data-action="log"><svg class="ic"><use href="#i-log"/></svg><span>Check log</span></button>
+        <button data-action="callback"><svg class="ic"><use href="#i-phone"/></svg><span>Call back registered number</span></button>
+        <button data-action="email"><svg class="ic"><use href="#i-mail"/></svg><span>Send verification email</span></button>
+      </div>
+      <span class="sep"></span>
+      <div class="action-group" role="group" aria-label="Decide">
+        <span class="group-label">Decide</span>
+        <button data-action="approve" class="decision approve"><svg class="ic"><use href="#i-check"/></svg><span>Approve request</span></button>
+        <button data-action="deny" class="decision deny"><svg class="ic"><use href="#i-x"/></svg><span>Deny request</span></button>
+        <button data-action="escalate" class="decision escalate"><svg class="ic"><use href="#i-shield"/></svg><span>Escalate to security</span></button>
+        <button data-action="freeze" class="decision freeze"><svg class="ic"><use href="#i-lock"/></svg><span>Freeze account</span></button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Generic modal layer (briefing, question picker, freeze notes, events, call summary, debrief) -->
+  <div id="modal-layer" class="hidden">
+    <div id="modal" class="modal" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <!-- Debug overlay (toggle with the ` key or Verified.debug() in the console) -->
+  <aside id="debug" class="hidden"></aside>
+
+  <script src="data.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
