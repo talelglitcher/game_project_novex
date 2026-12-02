@@ -1047,7 +1047,7 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
     mask-image: linear-gradient(to bottom, transparent 0, #000 calc(20 * var(--dky)));
   }
   .desk > * { position: absolute; image-rendering: pixelated; }
-  .dk-hand { left: calc(104 * var(--px)); top: calc(48 * var(--dky)); width: calc(66 * var(--px)); height: calc(48 * var(--dky)); overflow: hidden; }
+  .dk-hand { left: calc(231 * var(--px)); top: calc(48 * var(--dky)); width: calc(66 * var(--px)); height: calc(48 * var(--dky)); overflow: hidden; }
   .dk-hand > i { width: 400%; background-image: url("assets/hand.png"); animation: hand-tap 7s steps(1, end) 2s infinite; }
   .dk-steam { left: calc(40 * var(--px)); top: calc(54 * var(--dky)); width: var(--px); height: var(--px); background: rgba(215, 232, 226, .45); opacity: 0; animation: steam 3.6s ease-out infinite; }
   .dk-steam.s2 { left: calc(44 * var(--px)); animation-delay: 1.2s; }
