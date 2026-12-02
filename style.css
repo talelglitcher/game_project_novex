@@ -946,7 +946,7 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
   .sc-boss { left: 0; top: calc(96 * var(--px)); animation: boss-walk 46s linear 6s infinite; transform: translateX(calc(-70 * var(--px))); filter: brightness(.82) saturate(.85); }
   .sc-boss > i { width: 400%; background-image: url("assets/boss.png"); animation: frames4 .72s steps(4, end) infinite; }
 
-  .sc-cw { top: calc(104 * var(--px)); filter: brightness(.88) saturate(.88); }
+  .sc-cw { top: calc(98 * var(--px)); filter: brightness(.88) saturate(.88); }
   .sc-cw-left { left: calc(-14 * var(--px)); transform: scaleX(-1); }
   .sc-cw-left > i { width: 600%; background-image: url("assets/cw-left.png"); animation: cw-talk 5.2s steps(1, end) infinite; }
   .sc-cw-right { right: calc(-16 * var(--px)); }
@@ -954,6 +954,14 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
 
   /* Desk: one 400x96 image across the stage width, its far edge tucked behind the monitor */
   #deskfront { display: block; position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+  /* Low cubicle divider behind our desk: it meets the desk's far edge and
+     hides the neighbours' desks, so only their heads and shoulders show. */
+  .partition {
+    position: absolute; left: 50%; bottom: calc(74 * var(--dky));
+    width: calc(400 * var(--px)); height: calc(48 * var(--dky)); transform: translateX(-50%);
+    background: url("assets/partition.png") 0 0 / 100% 100% no-repeat; image-rendering: pixelated;
+    filter: saturate(.85) brightness(.8);
+  }
   .desk {
     position: absolute; left: 50%; bottom: calc(-8 * var(--dky));
     width: calc(400 * var(--px)); height: calc(96 * var(--dky)); transform: translateX(-50%);
