@@ -995,10 +995,12 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
     /* One art pixel of the 400x224 background, as rendered on screen */
     --px: calc(max(100vw, 100vh * 400 / 224) / 400);
     --mpx: calc(var(--px) * .45);       /* monitor bezel pixel */
-    --top: clamp(52px, 9vh, 112px);
+    --top: max(52px, 9vh);
     --dky: calc(var(--px) * .78);        /* desk drawn slightly flattened, like a viewing angle */
     --bottom: calc(43 * var(--dky));     /* desk visible below the monitor */
-    --side: max(36px, calc((100vw - 1580px) / 2));
+    /* Proportional margins: the composition stays the same at any browser zoom */
+    --side: clamp(36px, calc((100vw - 1280px) * .2125 + 36px), 8.85vw);
+    --ui-zoom: .8;                       /* denser desk UI inside the monitor */
   }
   body { background: #070a0b; }
 
@@ -1058,6 +1060,8 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
   body.on-call .dk-phone-screen { opacity: .35; }
 
   /* Monitor: pixel-art bezel stretched around the screen (9-slice) */
+  /* The playable screen is laid out larger, then zoomed down to fit the monitor */
+  #screen { zoom: var(--ui-zoom); }
   #monitor {
     inset: auto; top: var(--top); bottom: var(--bottom); left: var(--side); right: var(--side); z-index: 2;
     border-style: solid;
@@ -1072,6 +1076,9 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
     width: calc(2 * var(--mpx)); height: calc(2 * var(--mpx)); background: #6fe39a; box-shadow: 0 0 6px rgba(111, 227, 154, .7);
   }
 }
+
+@media (min-width: 1280px) and (max-width: 1439px) and (min-height: 760px) { :root { --ui-zoom: .92; } }
+@media (min-width: 1440px) and (max-width: 1699px) and (min-height: 760px) { :root { --ui-zoom: .86; } }
 
 @keyframes frames4 { to { transform: translateX(-100%); } }
 /* Colleague on the right: typing bursts, a glance down now and then (frames 0..5) */

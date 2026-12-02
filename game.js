@@ -506,7 +506,9 @@
     const host = $("screen") || document.body;
     const box = host.getBoundingClientRect();
     const r = m.getBoundingClientRect();
-    const rect = { left: r.left - box.left, top: r.top - box.top, width: r.width, height: r.height };
+    // The screen may be CSS-zoomed: convert viewport pixels to its own pixels.
+    const k = host.offsetWidth ? box.width / host.offsetWidth : 1;
+    const rect = { left: (r.left - box.left) / k, top: (r.top - box.top) / k, width: r.width / k, height: r.height / k };
     const cs = getComputedStyle(layer);
     const ghost = el("div", "modal-ghost");
     ghost.setAttribute("aria-hidden", "true");
