@@ -893,15 +893,16 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
 
 /* ==========================================================================
    18. Call-centre scene around the screen
-   The scene is decorative (aria-hidden). It only shows on viewports large
-   enough to keep the playable screen comfortable; otherwise the screen
-   fills the window as before.
+   Decorative only (aria-hidden). It shows on viewports large enough to keep
+   the playable screen comfortable; otherwise the screen fills the window.
+   Layers, back to front: office background, manager, occluding furniture,
+   colleagues, desk, monitor.
    ========================================================================== */
 #monitor { position: fixed; inset: 0; }
 #screen {
   position: relative; width: 100%; height: 100%; overflow: hidden;
   container: screen / inline-size;
-  contain: layout paint;                /* makes the screen the containing block of fixed dialogs, toasts and drawer */
+  contain: layout paint;                /* containing block of fixed dialogs, toasts and drawer */
   background: var(--bg-0);
 }
 #scene, #deskfront { display: none; }
@@ -910,21 +911,25 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
   :root {
     /* One art pixel of the 400x224 background, as rendered on screen */
     --px: calc(max(100vw, 100vh * 400 / 224) / 400);
+    --mpx: calc(var(--px) * .45);       /* monitor bezel pixel */
     --top: clamp(52px, 9vh, 112px);
-    --bottom: clamp(104px, 14vh, 156px);
+    --dky: calc(var(--px) * .78);        /* desk drawn slightly flattened, like a viewing angle */
+    --bottom: calc(43 * var(--dky));     /* desk visible below the monitor */
     --side: max(36px, calc((100vw - 1580px) / 2));
-    --bezel: 12px;
   }
-  body { background: #0a1214; }
+  body { background: #070a0b; }
 
-  #scene { display: block; position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+  #scene { display: block; position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
   .stage {
     position: absolute; left: 50%; top: 50%;
     width: calc(400 * var(--px)); height: calc(224 * var(--px));
     transform: translate(-50%, -50%);
   }
   .stage > * { position: absolute; image-rendering: pixelated; }
-  .sc-bg { inset: 0; background: url("assets/bg.png") 0 0 / 100% 100% no-repeat; filter: saturate(.85) brightness(.82); }
+  .sc-bg, .sc-occ { inset: 0; background: url("assets/bg.png") 0 0 / 100% 100% no-repeat; filter: saturate(.85) brightness(.82); }
+  /* Furniture in front of the aisle: a copy of the background, cut above the desks
+     (left cabinet top at y 120, right-hand desks at y 140), drawn over the manager. */
+  .sc-occ { clip-path: polygon(0 calc(120 / 224 * 100%), 50% calc(120 / 224 * 100%), 50% calc(140 / 224 * 100%), 100% calc(140 / 224 * 100%), 100% 100%, 0 100%); }
 
   /* Ceiling lights: a dark mask that briefly dims a panel now and then */
   .sc-light { background: #0b1b1d; opacity: 0; }
@@ -933,68 +938,53 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
   .sc-light.lc { left: calc(120 * var(--px)); top: calc(47 * var(--px)); width: calc(38 * var(--px)); height: calc(8 * var(--px)); }
   .sc-light.ld { left: calc(261 * var(--px)); top: calc(47 * var(--px)); width: calc(36 * var(--px)); height: calc(8 * var(--px)); animation: flicker-b 31s steps(1, end) 7s infinite; }
 
-  /* Rain on the right-hand windows */
-  .sc-rain { left: calc(334 * var(--px)); top: calc(56 * var(--px)); width: calc(66 * var(--px)); height: calc(92 * var(--px)); overflow: hidden; opacity: .32; clip-path: polygon(0 6%, 100% 0, 100% 100%, 0 96%); }
-  .sc-rain i {
-    position: absolute; left: 0; top: -100%; width: 100%; height: 200%;
-    background: repeating-linear-gradient(104deg, transparent 0 calc(5 * var(--px)), rgba(200, 235, 230, .55) calc(5 * var(--px)) calc(5.6 * var(--px)), transparent calc(5.6 * var(--px)) calc(9 * var(--px)));
-    animation: rain 1.4s linear infinite;
-  }
-
   /* Sprites: an inner strip that steps through the frames */
   .sprite { width: calc(64 * var(--px)); height: calc(64 * var(--px)); overflow: hidden; }
-  .sprite > i { position: absolute; left: 0; top: 0; height: 100%; image-rendering: pixelated; background-size: 100% 100%; background-repeat: no-repeat; }
+  .sprite > i, .dk-hand > i { position: absolute; left: 0; top: 0; height: 100%; image-rendering: pixelated; background-size: 100% 100%; background-repeat: no-repeat; }
 
-  .sc-boss { left: 0; top: calc(92 * var(--px)); animation: boss-walk 46s linear 6s infinite; transform: translateX(calc(-70 * var(--px))); }
+  /* The manager walks the aisle (feet at y 160); desks in front hide his legs */
+  .sc-boss { left: 0; top: calc(96 * var(--px)); animation: boss-walk 46s linear 6s infinite; transform: translateX(calc(-70 * var(--px))); filter: brightness(.82) saturate(.85); }
   .sc-boss > i { width: 400%; background-image: url("assets/boss.png"); animation: frames4 .72s steps(4, end) infinite; }
 
-  .sc-cw { top: calc(104 * var(--px)); filter: brightness(.9) saturate(.9); }
+  .sc-cw { top: calc(104 * var(--px)); filter: brightness(.88) saturate(.88); }
   .sc-cw-left { left: calc(-14 * var(--px)); transform: scaleX(-1); }
   .sc-cw-left > i { width: 600%; background-image: url("assets/cw-left.png"); animation: cw-talk 5.2s steps(1, end) infinite; }
   .sc-cw-right { right: calc(-16 * var(--px)); }
   .sc-cw-right > i { width: 600%; background-image: url("assets/cw-right.png"); animation: cw-type 2.8s steps(1, end) .8s infinite; }
 
-  /* Monitor */
+  /* Desk: one 400x96 image across the stage width, its far edge tucked behind the monitor */
+  #deskfront { display: block; position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+  .desk {
+    position: absolute; left: 50%; bottom: calc(-8 * var(--dky));
+    width: calc(400 * var(--px)); height: calc(96 * var(--dky)); transform: translateX(-50%);
+    background: url("assets/desk.png") 0 0 / 100% 100% no-repeat; image-rendering: pixelated;
+    filter: saturate(.9) brightness(.92);
+  }
+  .desk > * { position: absolute; image-rendering: pixelated; }
+  .dk-hand { left: calc(104 * var(--px)); top: calc(48 * var(--dky)); width: calc(66 * var(--px)); height: calc(48 * var(--dky)); overflow: hidden; }
+  .dk-hand > i { width: 400%; background-image: url("assets/hand.png"); animation: hand-tap 7s steps(1, end) 2s infinite; }
+  .dk-steam { left: calc(40 * var(--px)); top: calc(54 * var(--dky)); width: var(--px); height: var(--px); background: rgba(215, 232, 226, .45); opacity: 0; animation: steam 3.6s ease-out infinite; }
+  .dk-steam.s2 { left: calc(44 * var(--px)); animation-delay: 1.2s; }
+  .dk-steam.s3 { left: calc(42 * var(--px)); animation-delay: 2.4s; }
+  /* Desk phone display follows the line: blinks while a call rings, lit while connected */
+  .dk-phone-screen { left: calc(378 * var(--px)); top: calc(38 * var(--dky)); width: calc(14 * var(--px)); height: calc(9 * var(--dky)); background: #9fd8a6; opacity: 0; mix-blend-mode: screen; }
+  body:has(.ch.ringing) .dk-phone-screen { opacity: .5; animation: led-blink .5s steps(1, end) infinite; background: #ff8a6a; }
+  body.on-call .dk-phone-screen { opacity: .35; }
+
+  /* Monitor: pixel-art bezel stretched around the screen (9-slice) */
   #monitor {
-    inset: auto; top: var(--top); bottom: var(--bottom); left: var(--side); right: var(--side);
-    padding: var(--bezel); border-radius: 14px;
-    background: #16191d;
-    box-shadow: 0 0 0 1px #050607, inset 0 1px 0 rgba(255, 255, 255, .07), inset 0 -2px 0 rgba(0, 0, 0, .5),
-                0 24px 60px rgba(0, 0, 0, .55), 0 0 90px rgba(120, 190, 180, .07);
-    z-index: 2;
+    inset: auto; top: var(--top); bottom: var(--bottom); left: var(--side); right: var(--side); z-index: 2;
+    border-style: solid;
+    border-width: calc(9 * var(--mpx)) calc(10 * var(--mpx)) calc(18 * var(--mpx)) calc(10 * var(--mpx));
+    border-image: url("assets/monitor.png") 9 10 18 10 stretch;
+    image-rendering: pixelated;
+    filter: drop-shadow(0 18px 30px rgba(0, 0, 0, .55));
   }
-  #screen { border-radius: 4px; box-shadow: 0 0 0 1px #000; }
-  .mon-led { position: absolute; right: 22px; bottom: 4px; width: 4px; height: 4px; border-radius: 50%; background: #5dbb85; box-shadow: 0 0 4px rgba(93, 187, 133, .8); }
-
-  /* Desk in front of the monitor */
-  #deskfront { display: block; position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--bottom) + 28px); z-index: 3; pointer-events: none; }
-  #deskfront > * { position: absolute; image-rendering: pixelated; }
-  .df-surface {
-    left: 0; right: 0; bottom: 0; height: calc(var(--bottom) - 8px);
-    background:
-      radial-gradient(60% 120% at 50% 0%, rgba(150, 210, 200, .10), transparent 70%),
-      linear-gradient(#24302f, #1a2322 40%, #121918);
-    border-top: 2px solid #33423f;
+  /* Power LED on the bottom bezel */
+  #monitor::after {
+    content: ""; position: absolute; right: calc(4 * var(--mpx)); bottom: calc(-11 * var(--mpx));
+    width: calc(2 * var(--mpx)); height: calc(2 * var(--mpx)); background: #6fe39a; box-shadow: 0 0 6px rgba(111, 227, 154, .7);
   }
-  .df-stand { left: calc(50% - 70px); width: 140px; bottom: calc(var(--bottom) - 26px); height: 34px; background: #121518; border-radius: 0 0 6px 6px; box-shadow: inset 0 -2px 0 #000; }
-  /* Desk props use a slightly smaller pixel than the background: --dpx */
-  #deskfront { --dpx: calc(var(--px) * .58); }
-  .df-item { background-size: 100% 100%; background-repeat: no-repeat; filter: brightness(.82) saturate(.85); }
-  .df-kbd { left: 50%; bottom: calc(-14 * var(--dpx)); width: calc(128 * var(--dpx)); height: calc(48 * var(--dpx)); transform: translateX(-50%); background-image: url("assets/keyboard.png"); }
-  .df-notes { left: calc(50% - 64 * var(--dpx) - 78 * var(--dpx)); bottom: calc(2 * var(--dpx)); width: calc(64 * var(--dpx)); height: calc(64 * var(--dpx)); background-image: url("assets/notes.png"); }
-  .df-mug { left: calc(var(--side) + 40px); bottom: calc(8 * var(--dpx)); width: calc(32 * var(--dpx)); height: calc(32 * var(--dpx)); background-image: url("assets/mug.png"); }
-  .df-phone { right: calc(var(--side) + 70 * var(--dpx)); bottom: calc(2 * var(--dpx)); width: calc(64 * var(--dpx)); height: calc(64 * var(--dpx)); background-image: url("assets/phone.png"); }
-  .df-headset { right: calc(var(--side) - 8 * var(--dpx)); bottom: calc(-6 * var(--dpx)); width: calc(64 * var(--dpx)); height: calc(64 * var(--dpx)); background-image: url("assets/headset.png"); }
-
-  /* Phone LED follows the line: blinking while a call rings, steady while connected */
-  .df-phone .led { position: absolute; left: 70%; top: 31%; width: calc(2 * var(--dpx)); height: calc(2 * var(--dpx)); background: #3a2a1a; }
-  body:has(.ch.ringing) .df-phone .led { background: #ff5a4a; box-shadow: 0 0 6px #ff5a4a; animation: led-blink .5s steps(1, end) infinite; }
-  body.on-call .df-phone .led { background: #6fe39a; box-shadow: 0 0 6px rgba(111, 227, 154, .8); }
-
-  /* Coffee steam: three soft pixels rising */
-  .df-mug .steam { position: absolute; left: 40%; top: 12%; width: calc(2 * var(--dpx)); height: calc(2 * var(--dpx)); background: rgba(220, 235, 230, .35); opacity: 0; animation: steam 3.6s ease-out infinite; }
-  .df-mug .steam.s2 { left: 52%; animation-delay: 1.2s; }
-  .df-mug .steam.s3 { left: 46%; animation-delay: 2.4s; }
 }
 
 @keyframes frames4 { to { transform: translateX(-100%); } }
@@ -1012,6 +1002,12 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
   70% { transform: translateX(-50%); } 74% { transform: translateX(0); } 78% { transform: translateX(-83.3333%); } 82% { transform: translateX(0); }
   100% { transform: translateX(0); }
 }
+/* Your own hand: a few idle keystrokes now and then (frames 0..3) */
+@keyframes hand-tap {
+  0% { transform: translateX(0); } 4% { transform: translateX(-25%); } 7% { transform: translateX(0); }
+  10% { transform: translateX(-75%); } 13% { transform: translateX(0); } 16% { transform: translateX(-25%); } 19% { transform: translateX(0); }
+  100% { transform: translateX(0); }
+}
 /* The manager crosses the floor every ~46 s (about 14 s on screen) */
 @keyframes boss-walk {
   0% { transform: translateX(calc(-70 * var(--px))); }
@@ -1020,12 +1016,11 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
 }
 @keyframes flicker-a { 0%, 61% { opacity: 0; } 61.5% { opacity: .7; } 62% { opacity: 0; } 62.6% { opacity: .55; } 63.4% { opacity: 0; } 100% { opacity: 0; } }
 @keyframes flicker-b { 0%, 80% { opacity: 0; } 80.4% { opacity: .5; } 81.2% { opacity: 0; } 100% { opacity: 0; } }
-@keyframes rain { to { transform: translateY(50%); } }
-@keyframes led-blink { 50% { opacity: .2; } }
+@keyframes led-blink { 50% { opacity: .1; } }
 @keyframes steam {
   0% { opacity: 0; transform: translate(0, 0); }
   20% { opacity: 1; }
-  100% { opacity: 0; transform: translate(calc(3 * var(--px)), calc(-14 * var(--px))); }
+  100% { opacity: 0; transform: translate(calc(2 * var(--px)), calc(-10 * var(--px))); }
 }
 
 /* The scene holds still for reduced motion and for automated runs */
