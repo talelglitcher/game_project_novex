@@ -1284,6 +1284,12 @@
     const box = $("login");
     if (!box || box.hidden) return;
     box.hidden = true;
+    // The desk application "boots": chrome and panels slide in one after the other.
+    if (!FX.fast() && !FX.reduced()) {
+      const app = $("app");
+      app.classList.add("booting");
+      setTimeout(() => app.classList.remove("booting"), 1400);
+    }
     const start = document.getElementById("btn-start");
     if (start) start.focus({ preventScroll: true });
   }
