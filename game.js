@@ -247,6 +247,8 @@
       "<li>Withdrawal to a brand-new address.</li>" +
       "</ul><p class=\"manual-note\">Novex Support Handbook v3.2 — page 1 of 212 (the rest is about the coffee machine).</p>";
     $("manual").innerHTML = html;
+    const badge = document.getElementById("manual-badge");
+    if (badge) badge.textContent = day.rules.length;
   }
 
   // ---------- Rendering: dossier ----------
@@ -612,6 +614,34 @@
     await FX.wait(r.decision === "freeze" ? 1100 : 850, 450);
   }
 
+  // ---------- Incoming call (presentation) ----------
+  // A notification the agent must accept before the call connects.
+  // Resolves when "Answer" is pressed. Skipped entirely by Verified.setFast().
+  function incomingCall(call) {
+    return new Promise((resolve) => {
+      const waited = call.waitMinutes + backlog() * 2;
+      const node = el("div", "incoming",
+        '<div class="inc-bar">Incoming call · Line ' + (state.callIndex + 1) + " of " + state.day.calls.length + "</div>" +
+        '<div class="inc-body"><div class="inc-icon" aria-hidden="true">' + icon("phone") + "<i></i><i></i></div>" +
+        '<div class="inc-main"><div class="inc-num">' + esc(call.caller.number) + "</div>" +
+        '<div class="inc-reason">' + esc(call.claimedReason) + "</div>" +
+        '<div class="inc-meta"><span' + (waited > DATA.targetCallMinutes ? ' class="late"' : "") + ">Waited " + waited + " min</span><span>Queue " + queueCount() + "</span></div></div></div>" +
+        '<div class="inc-actions"><button class="btn primary big" id="btn-answer" type="button">' + icon("phone") + "<span>Answer</span></button></div>");
+      node.id = "incoming";
+      node.setAttribute("role", "alertdialog");
+      node.setAttribute("aria-label", "Incoming call from " + call.caller.number + ": " + call.claimedReason);
+      $("app").appendChild(node);
+      const btn = node.querySelector("#btn-answer");
+      btn.focus({ preventScroll: true });
+      btn.onclick = () => {
+        btn.onclick = null;
+        node.classList.add("out");
+        setTimeout(() => node.remove(), FX.reduced() ? 0 : 260);
+        resolve();
+      };
+    });
+  }
+
   // ---------- Investigation effects (presentation) ----------
   // Scan sweep over the customer file while the session log is retrieved.
   async function scanFx() {
@@ -693,6 +723,7 @@
     openModal(html, { cls: "briefing" });
     $("btn-start").onclick = () => {
       closeModal();
+      FX.replay($("manual-fab"), "hint");
       managerTrigger("start");
       nextCall();
     };
@@ -718,10 +749,15 @@
     renderAll();
     $("dossier").scrollTop = 0;
     if (ui.phase === "ringing") {
-      await FX.wait(1500, 350);
+      document.body.classList.add("call-ringing");
+      await incomingCall(state.call);
+      document.body.classList.remove("call-ringing");
       ui.phase = "connected";
       renderCallHeader();
       renderDossier();
+      // The call window and the customer file pop in once the call is answered.
+      FX.replay($("call-panel"), "answered");
+      FX.replay($("dossier-panel"), "answered");
     }
     notifyTab("dossier");
     advanceClock(DATA.timeCosts.opening);
@@ -1230,10 +1266,13 @@
       b.addEventListener("click", () => showTab(b.dataset.tab));
     });
     // Manual drawer (narrow screens).
-    $("manual-toggle").addEventListener("click", () => setManualOpen(!document.body.classList.contains("manual-open")));
+    const toggleManual = () => setManualOpen(!document.body.classList.contains("manual-open"));
+    $("manual-toggle").addEventListener("click", toggleManual);
+    $("manual-fab").addEventListener("click", toggleManual);
+    $("manual-close").addEventListener("click", () => { setManualOpen(false); $("manual-fab").focus({ preventScroll: true }); });
     document.addEventListener("pointerdown", (e) => {
       if (!document.body.classList.contains("manual-open")) return;
-      if (e.target.closest("#manual-panel, #manual-toggle")) return;
+      if (e.target.closest("#manual-panel, #manual-toggle, #manual-fab")) return;
       setManualOpen(false);
     });
   }
@@ -1311,6 +1350,9 @@
   function setManualOpen(open) {
     document.body.classList.toggle("manual-open", open);
     $("manual-toggle").setAttribute("aria-expanded", String(open));
+    $("manual-fab").setAttribute("aria-expanded", String(open));
+    $("manual-fab").setAttribute("aria-label", open ? "Close the procedure manual" : "Open the procedure manual");
+    if (open) $("manual").scrollTop = 0;
   }
   function onEscape() {
     if (loginOpen()) { if (!$("howto").hidden) toggleHowto(false); return; }

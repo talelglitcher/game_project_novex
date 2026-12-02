@@ -535,3 +535,135 @@ body.on-call #screen .live-dot { background: #5fe07e; animation: live-pulse 1.4s
 @media (prefers-reduced-motion: reduce) {
   #screen .ch.ringing .ch-icon, #screen .dial.live .dial-icon { animation: none !important; }
 }
+
+/* ---------- 8. Procedure manual as a side tab that unfolds ---------- */
+#manual-fab, #manual-close { display: none; }
+@container screen (min-width: 901px) {
+  #desk { position: relative; grid-template-columns: minmax(330px, 1fr) minmax(380px, 1.25fr); padding-right: 62px; }
+  #manual-toggle { display: none !important; }
+
+  #manual-fab {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    position: absolute; right: 10px; top: 50%; z-index: 31; width: 42px; padding: 14px 0 12px;
+    transform: translateY(-50%);
+    border: 1px solid #173a72; border-radius: 6px; color: #fff; cursor: pointer;
+    background: linear-gradient(90deg, var(--title-a) 0%, var(--title-b) 55%, var(--title-c) 100%);
+    box-shadow: inset 1px 1px 0 rgba(255, 255, 255, .35), 2px 3px 10px rgba(0, 0, 0, .25);
+    transition: transform 260ms var(--spring), box-shadow 200ms, filter 200ms;
+  }
+  #manual-fab .ic { width: 18px; height: 18px; transition: transform 320ms var(--spring); }
+  #manual-fab .fab-label { writing-mode: vertical-rl; transform: rotate(180deg); font: 700 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 1px 0 rgba(0, 0, 0, .3); }
+  #manual-fab .fab-badge {
+    min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; display: grid; place-items: center;
+    font: 700 11px var(--sans); color: #4a3200; background: linear-gradient(180deg, #ffe08a, #f0b429); box-shadow: 0 0 0 2px #1d4688;
+  }
+  #manual-fab:hover { transform: translateY(-50%) translateX(-4px); filter: brightness(1.08); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, .35), 4px 6px 16px rgba(36, 87, 166, .35); }
+  #manual-fab:hover .ic { transform: rotate(-12deg) scale(1.12); }
+  #manual-fab:active { transform: translateY(-50%) scale(.95); }
+  #manual-fab.hint { animation: fab-hint 1.2s var(--spring) 600ms 2; }
+  #manual-fab.hint .fab-badge { animation: badge-ping 1.2s ease-out 600ms 2; }
+  body.manual-open #manual-fab { transform: translateY(-50%) translateX(4px); filter: brightness(.9); }
+  body.manual-open #manual-fab .ic { transform: rotate(-180deg) scale(.9); }
+
+  #manual-panel {
+    position: absolute; top: var(--s-3); bottom: var(--s-3); right: 62px; left: auto; z-index: 30;
+    width: min(460px, 46%); visibility: hidden; pointer-events: none;
+    transform: translateX(30px) scale(.97); transform-origin: right center; opacity: 0;
+    clip-path: inset(0 0 0 100% round 6px);
+    box-shadow: var(--sh-3);
+    transition: clip-path 420ms cubic-bezier(.65, 0, .35, 1), transform 480ms var(--spring), opacity 200ms ease, visibility 0s linear 480ms;
+  }
+  body.manual-open #manual-panel {
+    visibility: visible; pointer-events: auto; opacity: 1; transform: none; clip-path: inset(0 0 0 0 round 6px);
+    transition: clip-path 460ms cubic-bezier(.22, 1, .36, 1), transform 520ms var(--spring), opacity 160ms ease, visibility 0s;
+  }
+  /* Content cascades in once the panel has unfolded */
+  body.manual-open #manual > * { animation: item-in 420ms var(--spring) both; }
+  body.manual-open #manual > :nth-child(1) { animation-delay: 160ms; } body.manual-open #manual > :nth-child(2) { animation-delay: 200ms; }
+  body.manual-open #manual > :nth-child(3) { animation-delay: 240ms; } body.manual-open #manual > :nth-child(4) { animation-delay: 280ms; }
+  body.manual-open #manual > :nth-child(5) { animation-delay: 320ms; } body.manual-open #manual > :nth-child(6) { animation-delay: 360ms; }
+  body.manual-open #manual > :nth-child(7) { animation-delay: 400ms; } body.manual-open #manual > :nth-child(8) { animation-delay: 440ms; }
+  body.manual-open #manual > :nth-child(n+9) { animation-delay: 480ms; }
+  body.manual-open #manual .rule-today { animation: rule-in 460ms var(--spring) both; }
+  body.manual-open #manual .rule-today:nth-child(1) { animation-delay: 220ms; } body.manual-open #manual .rule-today:nth-child(2) { animation-delay: 290ms; }
+  body.manual-open #manual .rule-today:nth-child(3) { animation-delay: 360ms; } body.manual-open #manual .rule-today:nth-child(n+4) { animation-delay: 430ms; }
+
+  #manual-close {
+    display: grid; place-items: center; margin-left: 8px; width: 20px; height: 20px; padding: 0;
+    border: 1px solid #7a2129; border-radius: 3px; color: #fff; font: 700 14px/1 var(--sans); cursor: pointer;
+    background: linear-gradient(180deg, #f39a8f, #c9402f); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45);
+    transition: filter 150ms, transform 150ms var(--spring);
+  }
+  #manual-close:hover { filter: brightness(1.1); transform: scale(1.08); }
+  #manual-panel .panel-title { padding-right: 6px; }
+  #app.booting #manual-panel { animation: none; }
+  #app.booting #manual-fab { animation: fab-in 520ms var(--spring) 420ms both; }
+}
+@keyframes fab-hint { 0%, 100% { transform: translateY(-50%); } 30% { transform: translateY(-50%) translateX(-8px); } 55% { transform: translateY(-50%) translateX(2px); } }
+@keyframes badge-ping { 0% { box-shadow: 0 0 0 2px #1d4688, 0 0 0 0 rgba(240, 180, 41, .8); } 100% { box-shadow: 0 0 0 2px #1d4688, 0 0 0 10px rgba(240, 180, 41, 0); } }
+@keyframes fab-in { from { opacity: 0; transform: translateY(-50%) translateX(40px); } to { opacity: 1; transform: translateY(-50%); } }
+@keyframes rule-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+
+/* ---------- 9. Incoming call: a notification to accept ---------- */
+#app { position: relative; }
+body.call-ringing #call-panel, body.call-ringing #dossier-panel {
+  opacity: .28; transform: scale(.985); filter: grayscale(.6) blur(.6px);
+  transition: opacity 300ms ease, transform 300ms ease, filter 300ms ease;
+}
+#call-panel, #dossier-panel { transition: opacity 300ms ease, transform 300ms ease, filter 300ms ease; }
+#call-panel.answered { animation: panel-answer 560ms var(--spring) both; }
+#dossier-panel.answered { animation: panel-answer 560ms var(--spring) 110ms both; }
+
+.incoming {
+  position: absolute; left: 50%; top: 46%; z-index: 40; width: min(440px, 80%);
+  transform: translate(-50%, -50%);
+  background: var(--bg-1); border: 1px solid #173a72; border-radius: 6px; overflow: hidden;
+  box-shadow: 4px 10px 34px rgba(0, 0, 0, .4), 0 0 0 6px rgba(224, 162, 28, .18);
+  animation: inc-in 520ms var(--spring) both, inc-glow 1.6s ease-in-out 520ms infinite;
+}
+.incoming.out { animation: inc-out 240ms ease-in both; }
+.inc-bar {
+  height: 28px; padding: 0 12px; display: flex; align-items: center; color: #fff; font: 700 12.5px var(--sans); text-shadow: 0 1px 0 rgba(0, 0, 0, .3);
+  background: linear-gradient(180deg, #f2b84b 0%, #d08a12 55%, #a86c08 100%);
+}
+.inc-body { display: flex; align-items: center; gap: 18px; padding: 20px 22px 8px; }
+.inc-icon { position: relative; width: 58px; height: 58px; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, #7fd08f, #2b8a46); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45); animation: soft-pulse 1.6s ease-in-out infinite; }
+.inc-icon .ic { width: 24px; height: 24px; }
+.inc-icon i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid #3cb24f; animation: ring 2s ease-out infinite; }
+.inc-icon i + i { animation-delay: 1s; }
+.inc-main { min-width: 0; }
+.inc-num { font: 700 22px var(--mono); color: var(--text); letter-spacing: .01em; }
+.inc-reason { margin-top: 2px; font-size: 14px; font-weight: 700; color: var(--text); }
+.inc-meta { display: flex; gap: 12px; margin-top: 6px; font-size: 12px; color: var(--text-3); }
+.inc-meta .late { color: var(--warn); font-weight: 700; }
+.inc-actions { display: flex; justify-content: flex-end; padding: 10px 22px 18px; }
+#screen .incoming .btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 22px; font-size: 14px; font-weight: 700; border-radius: 3px;
+  color: #fff; border: 1px solid #1b5f2d; text-shadow: 0 1px 0 rgba(0, 0, 0, .3);
+  background: linear-gradient(180deg, #7fd08f 0%, #3aa155 50%, #24803c 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45);
+  animation: answer-nudge 2.4s ease-in-out 1.2s infinite;
+  transition: transform 140ms var(--spring), filter 160ms;
+}
+#screen .incoming .btn:hover { transform: translateY(-2px); filter: brightness(1.06); animation: none; }
+#screen .incoming .btn:active { transform: translateY(1px) scale(.97); }
+#screen .incoming .btn .ic { width: 16px; height: 16px; }
+
+@keyframes panel-answer { 0% { opacity: .2; transform: translateY(26px) scale(.94); } 100% { opacity: 1; transform: none; } }
+@keyframes inc-in { 0% { opacity: 0; transform: translate(-50%, -38%) scale(.86); } 100% { opacity: 1; transform: translate(-50%, -50%); } }
+@keyframes inc-out { to { opacity: 0; transform: translate(-50%, -56%) scale(.94); } }
+@keyframes inc-glow { 0%, 100% { box-shadow: 4px 10px 34px rgba(0, 0, 0, .4), 0 0 0 6px rgba(224, 162, 28, .18); } 50% { box-shadow: 4px 10px 34px rgba(0, 0, 0, .4), 0 0 0 10px rgba(224, 162, 28, .06); } }
+@keyframes answer-nudge { 0%, 70%, 100% { transform: none; } 76% { transform: translateX(-3px); } 82% { transform: translateX(3px); } 88% { transform: translateX(-2px); } 94% { transform: translateX(1px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  #manual-panel { clip-path: none !important; transform: none !important; transition: opacity 200ms ease, visibility 0s linear 200ms !important; }
+  body.manual-open #manual-panel { transition: opacity 200ms ease !important; }
+  .incoming, .incoming.out { animation-name: fade !important; transform: translate(-50%, -50%) !important; }
+  .incoming.out { animation-name: fade-out !important; }
+  .inc-icon, .inc-icon i, #screen .incoming .btn, #manual-fab.hint, #manual-fab.hint .fab-badge { animation: none !important; }
+  body.call-ringing #call-panel, body.call-ringing #dossier-panel { transform: none; filter: none; }
+}
+/* Notifications step aside while the manual is open */
+@container screen (min-width: 901px) {
+  #screen .toasts { transition: right 420ms var(--spring), opacity 300ms; }
+  body.manual-open #screen .toasts { right: calc(62px + min(460px, 46%) + 16px); }
+}

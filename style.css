@@ -1025,7 +1025,7 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
 
   /* Sprites: an inner strip that steps through the frames */
   .sprite { width: calc(64 * var(--px)); height: calc(64 * var(--px)); overflow: hidden; }
-  .sprite > i, .dk-hand > i { position: absolute; left: 0; top: 0; height: 100%; image-rendering: pixelated; background-size: 100% 100%; background-repeat: no-repeat; }
+  .sprite > i { position: absolute; left: 0; top: 0; height: 100%; image-rendering: pixelated; background-size: 100% 100%; background-repeat: no-repeat; }
 
   /* The manager walks the aisle (feet at y 160); desks in front hide his legs */
   .sc-boss { left: 0; top: calc(96 * var(--px)); animation: boss-walk 46s linear 6s infinite; transform: translateX(calc(-70 * var(--px))); filter: brightness(.82) saturate(.85); }
@@ -1049,8 +1049,6 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
     mask-image: linear-gradient(to bottom, transparent 0, #000 calc(20 * var(--dky)));
   }
   .desk > * { position: absolute; image-rendering: pixelated; }
-  .dk-hand { left: calc(231 * var(--px)); top: calc(48 * var(--dky)); width: calc(66 * var(--px)); height: calc(48 * var(--dky)); overflow: hidden; }
-  .dk-hand > i { width: 400%; background-image: url("assets/hand.png"); animation: hand-tap 7s steps(1, end) 2s infinite; }
   .dk-steam { left: calc(40 * var(--px)); top: calc(54 * var(--dky)); width: var(--px); height: var(--px); background: rgba(215, 232, 226, .45); opacity: 0; animation: steam 3.6s ease-out infinite; }
   .dk-steam.s2 { left: calc(44 * var(--px)); animation-delay: 1.2s; }
   .dk-steam.s3 { left: calc(42 * var(--px)); animation-delay: 2.4s; }

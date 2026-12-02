@@ -103,9 +103,15 @@
             <div id="stamp-layer" aria-live="polite"></div>
           </section>
 
-          <!-- Procedure manual -->
+          <!-- Procedure manual: a side tab that unfolds the handbook -->
+          <button id="manual-fab" type="button" aria-controls="manual-panel" aria-expanded="false" aria-label="Open the procedure manual">
+            <svg class="ic" aria-hidden="true"><use href="#i-book"/></svg>
+            <span class="fab-label">Manual</span>
+            <span class="fab-badge" id="manual-badge" aria-hidden="true"></span>
+          </button>
           <section id="manual-panel" class="panel">
-            <h2 class="panel-title">Procedure manual <span class="panel-meta">Handbook v3.2</span></h2>
+            <h2 class="panel-title">Procedure manual <span class="panel-meta">Handbook v3.2</span>
+              <button id="manual-close" type="button" aria-label="Close the procedure manual">×</button></h2>
             <div id="manual"></div>
           </section>
         </main>
@@ -190,7 +196,6 @@
   <!-- Desk in front of the monitor -->
   <div id="deskfront" aria-hidden="true">
     <div class="desk">
-      <div class="dk-hand"><i></i></div>
       <i class="dk-steam s1"></i><i class="dk-steam s2"></i><i class="dk-steam s3"></i>
       <i class="dk-phone-screen"></i>
     </div>
