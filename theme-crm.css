@@ -457,3 +457,36 @@ body.on-call #screen .live-dot { background: #5fe07e; animation: live-pulse 1.4s
 /* Windows never exceed the monitor's screen (vh would use the browser window) */
 #screen .modal { max-height: 100%; }
 #screen #modal-layer { padding: var(--s-4); }
+
+/* ---------- 6. Sober status marks (replaces the rubber-stamp effects) ---------- */
+/* Callback / email result: a flat badge that fades in */
+#screen .dial-result { animation: fade 200ms ease-out both; transform: none; }
+/* Decision: a flat status banner across the customer file, no tilt, no ink, no impact */
+#screen .stamp-wrap { place-items: start center; padding-top: 14px; }
+#screen .stamp {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 8px 14px; border: 1px solid var(--sc); border-left-width: 4px; border-radius: var(--r-md);
+  background: #fff; color: var(--sc); box-shadow: var(--sh-2);
+  font: 700 14px/1.2 var(--sans); letter-spacing: .04em; text-transform: uppercase;
+  transform: none; mix-blend-mode: normal; opacity: 1; -webkit-mask-image: none; mask-image: none;
+  animation: mark-in 240ms var(--out) both;
+}
+#screen .stamp small { margin: 0; color: var(--text-3); font: 400 12px var(--sans); letter-spacing: 0; text-transform: none; }
+#screen .stamp.escalate { font-size: 14px; }
+#dossier-panel.impact { animation: none !important; }
+#screen .frost { background: rgba(214, 226, 240, .45); backdrop-filter: none; animation: fade 300ms ease-out both; }
+#screen .frost-lock { animation: fade 200ms ease-out 150ms both; }
+/* Debrief evaluation: a flat badge */
+#screen .rating {
+  border: 1px solid var(--rc); border-left-width: 4px; background: #fff; transform: none;
+  font-size: 18px; letter-spacing: .02em; text-transform: none;
+  animation: mark-in 280ms var(--out) both; animation-delay: var(--rating-delay, 1100ms);
+}
+/* Small badges: no pop */
+#screen .check-chip.ok, #screen .check-chip.ko, #screen .check-chip.na, #screen .check-chip.done,
+#screen .kv .row.hl dd::after, #screen .file-head.hl .name::after, #screen .fsec.hl h4::after, #screen tr.hl td:last-child::after,
+#screen .outcome-badge { animation: fade 200ms ease-out both; }
+@keyframes mark-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  #screen .stamp, #screen .rating { transform: none !important; }
+}
