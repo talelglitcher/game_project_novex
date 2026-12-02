@@ -157,7 +157,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 
 /* ---------- 3. Layout ---------- */
-#app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+#app { display: flex; flex-direction: column; height: 100%; }
 #desk {
   flex: 1; min-height: 0;
   display: grid;
@@ -799,7 +799,7 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
 
 /* ---------- 16. Responsive ---------- */
 /* 1280–1440: tighter header and action bar, three columns kept */
-@media (max-width: 1440px) {
+@container screen (max-width: 1440px) {
   #desk { grid-template-columns: minmax(330px, 1.05fr) minmax(360px, 1.1fr) minmax(270px, .75fr); }
   .gauge-stat { width: 180px; }
   .stat { padding: 4px 10px; }
@@ -810,8 +810,8 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
   .q-pips { display: none; }
   .check-chip { padding: 1px 6px; }
 }
-/* Below 1280 (tablet landscape): the manual becomes a drawer */
-@media (max-width: 1279px) {
+/* Narrow screen (tablet landscape): the manual becomes a drawer */
+@container screen (max-width: 1099px) {
   #desk { grid-template-columns: minmax(300px, 1fr) minmax(320px, 1.1fr); }
   #manual-panel {
     position: fixed; top: 64px; right: var(--s-3); bottom: 88px; z-index: 30; width: min(380px, 86vw);
@@ -827,7 +827,7 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
   #actions { gap: var(--s-3); padding: 8px var(--s-3) 12px; }
   #actions button span { white-space: nowrap; }
 }
-@media (max-width: 1100px) {
+@container screen (max-width: 1240px) {
   #actions button[data-action="callback"] span, #actions button[data-action="email"] span,
   #actions button.escalate span, #actions button.freeze span, #actions button.approve span,
   #actions button.deny span, #actions button[data-action="ask"] span, #actions button[data-action="log"] span { font-size: 0; }
@@ -842,7 +842,7 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
   #actions button[data-action="log"] span::after { content: "Log"; }
 }
 /* Portrait tablet: one panel at a time, with tabs */
-@media (max-width: 900px) {
+@container screen (max-width: 900px) {
   #topbar { flex-wrap: wrap; height: auto; gap: var(--s-2) var(--s-3); padding: 8px var(--s-3); }
   .stats { order: 3; flex-basis: 100%; justify-content: space-between; }
   .stat { flex: 1; min-width: 0; }
@@ -889,3 +889,149 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
   .typing-dots i, .dial-bar i, .scan::before { animation: none !important; }
   .gauge-fill, .odo-col, #manual-panel { transition-duration: 0s !important; }
 }
+
+
+/* ==========================================================================
+   18. Call-centre scene around the screen
+   The scene is decorative (aria-hidden). It only shows on viewports large
+   enough to keep the playable screen comfortable; otherwise the screen
+   fills the window as before.
+   ========================================================================== */
+#monitor { position: fixed; inset: 0; }
+#screen {
+  position: relative; width: 100%; height: 100%; overflow: hidden;
+  container: screen / inline-size;
+  contain: layout paint;                /* makes the screen the containing block of fixed dialogs, toasts and drawer */
+  background: var(--bg-0);
+}
+#scene, #deskfront { display: none; }
+
+@media (min-width: 1280px) and (min-height: 760px) {
+  :root {
+    /* One art pixel of the 400x224 background, as rendered on screen */
+    --px: calc(max(100vw, 100vh * 400 / 224) / 400);
+    --top: clamp(52px, 9vh, 112px);
+    --bottom: clamp(104px, 14vh, 156px);
+    --side: max(36px, calc((100vw - 1580px) / 2));
+    --bezel: 12px;
+  }
+  body { background: #0a1214; }
+
+  #scene { display: block; position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+  .stage {
+    position: absolute; left: 50%; top: 50%;
+    width: calc(400 * var(--px)); height: calc(224 * var(--px));
+    transform: translate(-50%, -50%);
+  }
+  .stage > * { position: absolute; image-rendering: pixelated; }
+  .sc-bg { inset: 0; background: url("assets/bg.png") 0 0 / 100% 100% no-repeat; filter: saturate(.85) brightness(.82); }
+
+  /* Ceiling lights: a dark mask that briefly dims a panel now and then */
+  .sc-light { background: #0b1b1d; opacity: 0; }
+  .sc-light.la { left: calc(79 * var(--px)); top: calc(13 * var(--px)); width: calc(59 * var(--px)); height: calc(16 * var(--px)); clip-path: polygon(0 0, 80% 0, 100% 100%, 34% 100%); animation: flicker-a 13s steps(1, end) infinite; }
+  .sc-light.lb { left: calc(280 * var(--px)); top: calc(13 * var(--px)); width: calc(59 * var(--px)); height: calc(16 * var(--px)); clip-path: polygon(20% 0, 100% 0, 66% 100%, 0 100%); animation: flicker-b 23s steps(1, end) infinite; }
+  .sc-light.lc { left: calc(120 * var(--px)); top: calc(47 * var(--px)); width: calc(38 * var(--px)); height: calc(8 * var(--px)); }
+  .sc-light.ld { left: calc(261 * var(--px)); top: calc(47 * var(--px)); width: calc(36 * var(--px)); height: calc(8 * var(--px)); animation: flicker-b 31s steps(1, end) 7s infinite; }
+
+  /* Rain on the right-hand windows */
+  .sc-rain { left: calc(334 * var(--px)); top: calc(56 * var(--px)); width: calc(66 * var(--px)); height: calc(92 * var(--px)); overflow: hidden; opacity: .32; clip-path: polygon(0 6%, 100% 0, 100% 100%, 0 96%); }
+  .sc-rain i {
+    position: absolute; left: 0; top: -100%; width: 100%; height: 200%;
+    background: repeating-linear-gradient(104deg, transparent 0 calc(5 * var(--px)), rgba(200, 235, 230, .55) calc(5 * var(--px)) calc(5.6 * var(--px)), transparent calc(5.6 * var(--px)) calc(9 * var(--px)));
+    animation: rain 1.4s linear infinite;
+  }
+
+  /* Sprites: an inner strip that steps through the frames */
+  .sprite { width: calc(64 * var(--px)); height: calc(64 * var(--px)); overflow: hidden; }
+  .sprite > i { position: absolute; left: 0; top: 0; height: 100%; image-rendering: pixelated; background-size: 100% 100%; background-repeat: no-repeat; }
+
+  .sc-boss { left: 0; top: calc(92 * var(--px)); animation: boss-walk 46s linear 6s infinite; transform: translateX(calc(-70 * var(--px))); }
+  .sc-boss > i { width: 400%; background-image: url("assets/boss.png"); animation: frames4 .72s steps(4, end) infinite; }
+
+  .sc-cw { top: calc(104 * var(--px)); filter: brightness(.9) saturate(.9); }
+  .sc-cw-left { left: calc(-14 * var(--px)); transform: scaleX(-1); }
+  .sc-cw-left > i { width: 600%; background-image: url("assets/cw-left.png"); animation: cw-talk 5.2s steps(1, end) infinite; }
+  .sc-cw-right { right: calc(-16 * var(--px)); }
+  .sc-cw-right > i { width: 600%; background-image: url("assets/cw-right.png"); animation: cw-type 2.8s steps(1, end) .8s infinite; }
+
+  /* Monitor */
+  #monitor {
+    inset: auto; top: var(--top); bottom: var(--bottom); left: var(--side); right: var(--side);
+    padding: var(--bezel); border-radius: 14px;
+    background: #16191d;
+    box-shadow: 0 0 0 1px #050607, inset 0 1px 0 rgba(255, 255, 255, .07), inset 0 -2px 0 rgba(0, 0, 0, .5),
+                0 24px 60px rgba(0, 0, 0, .55), 0 0 90px rgba(120, 190, 180, .07);
+    z-index: 2;
+  }
+  #screen { border-radius: 4px; box-shadow: 0 0 0 1px #000; }
+  .mon-led { position: absolute; right: 22px; bottom: 4px; width: 4px; height: 4px; border-radius: 50%; background: #5dbb85; box-shadow: 0 0 4px rgba(93, 187, 133, .8); }
+
+  /* Desk in front of the monitor */
+  #deskfront { display: block; position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--bottom) + 28px); z-index: 3; pointer-events: none; }
+  #deskfront > * { position: absolute; image-rendering: pixelated; }
+  .df-surface {
+    left: 0; right: 0; bottom: 0; height: calc(var(--bottom) - 8px);
+    background:
+      radial-gradient(60% 120% at 50% 0%, rgba(150, 210, 200, .10), transparent 70%),
+      linear-gradient(#24302f, #1a2322 40%, #121918);
+    border-top: 2px solid #33423f;
+  }
+  .df-stand { left: calc(50% - 70px); width: 140px; bottom: calc(var(--bottom) - 26px); height: 34px; background: #121518; border-radius: 0 0 6px 6px; box-shadow: inset 0 -2px 0 #000; }
+  /* Desk props use a slightly smaller pixel than the background: --dpx */
+  #deskfront { --dpx: calc(var(--px) * .58); }
+  .df-item { background-size: 100% 100%; background-repeat: no-repeat; filter: brightness(.82) saturate(.85); }
+  .df-kbd { left: 50%; bottom: calc(-14 * var(--dpx)); width: calc(128 * var(--dpx)); height: calc(48 * var(--dpx)); transform: translateX(-50%); background-image: url("assets/keyboard.png"); }
+  .df-notes { left: calc(50% - 64 * var(--dpx) - 78 * var(--dpx)); bottom: calc(2 * var(--dpx)); width: calc(64 * var(--dpx)); height: calc(64 * var(--dpx)); background-image: url("assets/notes.png"); }
+  .df-mug { left: calc(var(--side) + 40px); bottom: calc(8 * var(--dpx)); width: calc(32 * var(--dpx)); height: calc(32 * var(--dpx)); background-image: url("assets/mug.png"); }
+  .df-phone { right: calc(var(--side) + 70 * var(--dpx)); bottom: calc(2 * var(--dpx)); width: calc(64 * var(--dpx)); height: calc(64 * var(--dpx)); background-image: url("assets/phone.png"); }
+  .df-headset { right: calc(var(--side) - 8 * var(--dpx)); bottom: calc(-6 * var(--dpx)); width: calc(64 * var(--dpx)); height: calc(64 * var(--dpx)); background-image: url("assets/headset.png"); }
+
+  /* Phone LED follows the line: blinking while a call rings, steady while connected */
+  .df-phone .led { position: absolute; left: 70%; top: 31%; width: calc(2 * var(--dpx)); height: calc(2 * var(--dpx)); background: #3a2a1a; }
+  body:has(.ch.ringing) .df-phone .led { background: #ff5a4a; box-shadow: 0 0 6px #ff5a4a; animation: led-blink .5s steps(1, end) infinite; }
+  body.on-call .df-phone .led { background: #6fe39a; box-shadow: 0 0 6px rgba(111, 227, 154, .8); }
+
+  /* Coffee steam: three soft pixels rising */
+  .df-mug .steam { position: absolute; left: 40%; top: 12%; width: calc(2 * var(--dpx)); height: calc(2 * var(--dpx)); background: rgba(220, 235, 230, .35); opacity: 0; animation: steam 3.6s ease-out infinite; }
+  .df-mug .steam.s2 { left: 52%; animation-delay: 1.2s; }
+  .df-mug .steam.s3 { left: 46%; animation-delay: 2.4s; }
+}
+
+@keyframes frames4 { to { transform: translateX(-100%); } }
+/* Colleague on the right: typing bursts, a glance down now and then (frames 0..5) */
+@keyframes cw-type {
+  0% { transform: translateX(0); } 8% { transform: translateX(-16.6667%); } 16% { transform: translateX(0); }
+  24% { transform: translateX(-50%); } 32% { transform: translateX(0); } 40% { transform: translateX(-16.6667%); }
+  48% { transform: translateX(-83.3333%); } 56% { transform: translateX(0); }
+  78% { transform: translateX(-66.6667%); } 90% { transform: translateX(0); } 100% { transform: translateX(0); }
+}
+/* Colleague on the left: listening, nodding, a few keystrokes */
+@keyframes cw-talk {
+  0% { transform: translateX(0); } 22% { transform: translateX(-16.6667%); } 30% { transform: translateX(0); }
+  44% { transform: translateX(-16.6667%); } 50% { transform: translateX(0); }
+  70% { transform: translateX(-50%); } 74% { transform: translateX(0); } 78% { transform: translateX(-83.3333%); } 82% { transform: translateX(0); }
+  100% { transform: translateX(0); }
+}
+/* The manager crosses the floor every ~46 s (about 14 s on screen) */
+@keyframes boss-walk {
+  0% { transform: translateX(calc(-70 * var(--px))); }
+  30% { transform: translateX(calc(410 * var(--px))); }
+  100% { transform: translateX(calc(410 * var(--px))); }
+}
+@keyframes flicker-a { 0%, 61% { opacity: 0; } 61.5% { opacity: .7; } 62% { opacity: 0; } 62.6% { opacity: .55; } 63.4% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes flicker-b { 0%, 80% { opacity: 0; } 80.4% { opacity: .5; } 81.2% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes rain { to { transform: translateY(50%); } }
+@keyframes led-blink { 50% { opacity: .2; } }
+@keyframes steam {
+  0% { opacity: 0; transform: translate(0, 0); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(3 * var(--px)), calc(-14 * var(--px))); }
+}
+
+/* The scene holds still for reduced motion and for automated runs */
+@media (prefers-reduced-motion: reduce) {
+  #scene *, #deskfront * { animation: none !important; }
+  .sc-boss { display: none; }
+}
+.fx-off #scene *, .fx-off #deskfront * { animation: none !important; }
+.fx-off .sc-boss { display: none; }
