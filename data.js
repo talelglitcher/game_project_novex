@@ -47,6 +47,7 @@ window.GAME_DATA = {
   // Text used by the engine (kept here so it can be translated or re-skinned).
   text: {
     greeting: "Novex Support, verification desk, how can I help?",
+    challengeTip: "Tip: caught a caller in a lie? Click what they said, then the entry in the customer file that contradicts it. Accusing a genuine customer costs you.",
     holdLine: "I'm going to place you on a short hold.",
     endCall: "Thank you for calling Novex.",
     truthLabels: {
@@ -284,6 +285,16 @@ window.GAME_DATA = {
             freeze:   { grade: "correct", sat: 2, saved: 38600, text: "Account frozen. The caller hangs up mid-sentence. Security reaches the real Marguerite and resets her password properly." }
           },
           validFreezeReasons: ["account_takeover"],
+          contradictions: [
+            { id: "deposit", line: "answer:firstDeposit", field: "firstDeposit", hint: "\"like a thousand\" vs a $250 first deposit",
+              reply: [{ who: "tell", text: "(pause)" }, { who: "caller", text: "I said LIKE a thousand. I don't keep receipts. Are we doing the reset or not?" }] },
+            { id: "withdrawal", line: "answer:lastWithdrawal", field: "withdrawals", hint: "\"I don't withdraw\" vs $1,200 out on Nov 12",
+              reply: [{ who: "caller", text: "That's... probably some automatic thing. I didn't do that. Whatever." }] },
+            { id: "created", line: "answer:accountCreated", field: "accountCreated", hint: "\"2021? 2020\" vs an account opened in 2019",
+              reply: [{ who: "caller", text: "Fine, 2019. Happy? Nobody remembers that." }] },
+            { id: "password", line: "opening:1", field: ["notes", "log-note", "log-device"], hint: "\"new phone\" vs a password changed this morning from a new desktop",
+              reply: [{ who: "caller", text: "The password? I... yes, I changed it. This morning. Because of the phone thing." }, { who: "tell", text: "(keyboard clicks, faster)" }] }
+          ],
           clues: [
             { text: "Recited name, birth date and address instantly — exactly the fields exposed in the Vexa leak.", revealedBy: "question:name" },
             { text: "Wrong on her own history: first deposit was $250, not \"a thousand\", and there was a $1,200 withdrawal on Nov 12.", revealedBy: "question:firstDeposit" },
@@ -510,6 +521,11 @@ window.GAME_DATA = {
                         variants: [{ flag: "convinced", grade: "correct", sat: 10, text: "Account frozen, withdrawal cancelled. Joan thanks you, then asks you to stay on the line one more minute. You do. Greg's dashboard turns orange. Worth it." }] }
           },
           validFreezeReasons: ["scam_in_progress"],
+          contradictions: [
+            { id: "hacked", line: "opening:2", field: ["lastLogin", "devices", "log-ip", "log-country", "log-device", "log-note"], flag: "warned",
+              hint: "\"someone overseas was inside my account\" vs every login from her own computer at home",
+              reply: [{ who: "tell", text: "(long pause)" }, { who: "caller", text: "But he showed me. On my screen. He said the overseas login was hidden from me." }, { who: "caller", text: "...Your record says it was only ever me? At home?" }] }
+          ],
           clues: [
             { text: "She repeats a script: \"move everything to a protected wallet\", \"some agents are in on it\". Novex never calls about safe wallets.", revealedBy: "opening" },
             { text: "A man's voice coaching her; she admits he's on her mobile, on speaker.", revealedBy: "dialogue:otherLine" },
@@ -615,6 +631,16 @@ window.GAME_DATA = {
             freeze:   { grade: "correct", sat: 2, saved: 24000, text: "Account frozen. The caller tries three more lines of flattery on dead air. Security restores Simon's real email." }
           },
           validFreezeReasons: ["account_takeover"],
+          contradictions: [
+            { id: "device", line: "answer:usualDevice", field: "devices", hint: "\"my trusty laptop\" vs a phone-only customer",
+              reply: [{ who: "caller", text: "Did I say laptop? I meant the phone. Obviously. Slip of the tongue." }] },
+            { id: "withdrawal", line: "answer:lastWithdrawal", field: "withdrawals", hint: "\"haven't touched it in months\" vs $800 out on Nov 23",
+              reply: [{ who: "caller", text: "Ah. Well. Small amounts don't really count, do they?" }] },
+            { id: "deposit", line: "answer:firstDeposit", field: "firstDeposit", hint: "\"five hundred\" vs a $2,000 first deposit",
+              reply: [{ who: "caller", text: "Five hundred, two thousand. Who's counting? Not me, clearly." }] },
+            { id: "created", line: "answer:accountCreated", field: "accountCreated", hint: "\"2018, early adopter\" vs an account opened in 2022",
+              reply: [{ who: "caller", text: "2022, 2018. It all blurs together, you know how it is." }] }
+          ],
           clues: [
             { text: "File: email changed two days ago, last login from a new desktop in Spain — but Simon has only ever used his phone.", revealedBy: "dossier" },
             { text: "Wrong on every behavioural question: first deposit ($2,000), last withdrawal ($800 on Nov 23), usual device (phone only).", revealedBy: "question:usualDevice" },
@@ -813,6 +839,16 @@ window.GAME_DATA = {
             freeze:   { grade: "correct", sat: 2, saved: 17900, text: "Account frozen. Security leaves a message for the real Nadia, who is going to have a confusing Sunday." }
           },
           validFreezeReasons: ["account_takeover"],
+          contradictions: [
+            { id: "phone", line: "answer:phoneLast4", field: "phone", hint: "\"4471\" vs a number ending 4417",
+              reply: [{ who: "tell", text: "(urgent whispering)" }, { who: "caller", text: "Sorry. 4417. I meant 4417." }] },
+            { id: "deposit", line: "answer:firstDeposit", field: "firstDeposit", hint: "\"one thousand\" vs a $150 first deposit",
+              reply: [{ who: "tell", text: "(paper rustling)" }, { who: "caller", text: "One... hundred and fifty. Yes. One-fifty." }] },
+            { id: "device", line: "answer:usualDevice", field: "devices", hint: "\"the tablet\" vs a phone and a laptop",
+              reply: [{ who: "caller", text: "The tablet is... new. I use the phone. Normally." }, { who: "tell", text: "(someone hisses: \"say the phone\")" }] },
+            { id: "yesterday", line: "opening:1", field: "notes", hint: "a \"new\" request vs the same change rejected yesterday",
+              reply: [{ who: "caller", text: "Yesterday? No, I... that wasn't me. I mean, it was. The line dropped." }, { who: "tell", text: "(whispering, then silence)" }] }
+          ],
           clues: [
             { text: "Answers came after whispering, and one answer (\"the tablet\") belonged to a different question.", revealedBy: "question:lastWithdrawal" },
             { text: "Wrong on her own history: first deposit was $150 — \"one thousand\" was a November deposit read off a screenshot.", revealedBy: "question:firstDeposit" },
@@ -939,6 +975,14 @@ window.GAME_DATA = {
             freeze:   { grade: "correct",    sat: 2, saved: 61000, text: "Account frozen and the call flagged. Security confirms there is no Kev Marsh. Mr. Lindqvist lands to a safe account and an apology." }
           },
           validFreezeReasons: ["social_engineering", "account_takeover"],
+          contradictions: [
+            { id: "route", line: "opening:1", field: "log-note", hint: "\"Fraud Ops, second floor\" vs a call from an outside carrier",
+              reply: [{ who: "caller", label: "\"Kev\"", text: "Routing's weird on the second floor. Everyone knows that." }, { who: "tell", text: "(a door closes somewhere; not an office door)" }] },
+            { id: "customer", line: "opening:2", field: ["lastLogin", "devices", "log-device", "log-ip"], hint: "\"he's moving funds\" vs a brand-new desktop on an anonymising network",
+              reply: [{ who: "caller", label: "\"Kev\"", text: "So he's bought a new laptop. Rich people buy laptops. Can we move on?" }] },
+            { id: "withdrawal", line: "answer:lastWithdrawal", field: "withdrawals", hint: "\"the one you're blocking\" vs $12,000 to his bank on Oct 29",
+              reply: [{ who: "caller", label: "\"Kev\"", text: "Fine, the one before. Do I look like his accountant?" }] }
+          ],
           clues: [
             { text: "No ticket number, an absent manager as authority, and a request to bypass a control by phone — the standing procedures forbid exactly this.", revealedBy: "dialogue:ticket" },
             { text: "Session log: external phone route dressed up as internal, and the withdrawal address came from a new desktop.", revealedBy: "log" },

@@ -63,6 +63,8 @@
       flags: {},
       firedEvents: [],
       usedDialogue: [],
+      found: [],        // contradictions the agent caught
+      misses: 0,        // challenges that were wrong
       startClock: state.clock,
       notes: []
     };
@@ -239,7 +241,9 @@
     DATA.questions.forEach((q) => {
       html += "<li>" + esc(q.label) + ' <span class="rel ' + q.reliability + '">[' + rel[q.reliability] + "]</span></li>";
     });
-    html += "</ul><h3>Warning signs</h3><ul>" +
+    html += "</ul><h3>Catching a lie</h3><p>Click something the caller said, then the entry in the customer file that contradicts it. " +
+      "A real contradiction rattles a fraudster. Accusing a genuine customer costs satisfaction.</p>";
+    html += "<h3>Warning signs</h3><ul>" +
       "<li>Knows public data perfectly but not their own history.</li>" +
       "<li>Pauses, whispering, answers that sound read out or arrive one question late.</li>" +
       "<li>Pressure: urgency, tears, threats, flattery, name-dropping.</li>" +
@@ -276,47 +280,47 @@
     let html = '<div class="file-head" data-field="name"' + n() + '><div class="avatar" aria-hidden="true">' + esc(initials(p.name)) + "</div>" +
       '<div class="file-id"><div class="name">' + esc(p.name) + '</div><div class="sub">' + esc(p.id) + " · " + esc(p.country) + "</div></div>" +
       '<div class="file-balance"><label>Balance</label><b>' + money(p.balance) + "</b></div></div>";
-    html += '<div class="request-card"' + n() + "><label>" + icon("alert") + "Pending request</label><p>" + esc(state.call.request.label) + "</p></div>";
+    html += '<div class="request-card" data-field="request"' + n() + "><label>" + icon("alert") + "Pending request</label><p>" + esc(state.call.request.label) + "</p></div>";
     html += '<section class="fsec"' + n() + "><h4>Identity</h4>" + kv([
       ["Date of birth", esc(p.dob), "dob", true],
-      ["Country", esc(p.country)],
+      ["Country", esc(p.country), "country"],
       ["Address", esc(p.address), "address"]
     ]) + "</section>";
     html += '<section class="fsec"' + n() + "><h4>Account &amp; security</h4>" + kv([
       ["Account created", esc(p.accountCreated), "accountCreated", true],
       ["2FA", p.twoFA ? '<span class="tag on">ACTIVE</span>' : '<span class="tag off">OFF</span>'],
       ["Registered phone", esc(p.phone), "phone", true],
-      ["Registered email", esc(p.email)],
-      ["Balance", money(p.balance), null, true],
+      ["Registered email", esc(p.email), "email"],
+      ["Balance", money(p.balance), "balance", true],
       ["First deposit", money(p.firstDeposit.amount) + " on " + esc(p.firstDeposit.date), "firstDeposit", true]
     ]) + "</section>";
     html += '<section class="fsec" data-field="devices"' + n() + '><h4>Known devices</h4><ul class="dev-list">' +
       p.knownDevices.map((d) => "<li>" + esc(d) + "</li>").join("") + "</ul></section>";
     html += '<section class="fsec"' + n() + "><h4>Last login</h4>" + kv([
-      ["Time", esc(p.lastLogin.time), null, true],
-      ["IP", esc(p.lastLogin.ip), null, true],
-      ["Country", esc(p.lastLogin.country)],
+      ["Time", esc(p.lastLogin.time), "lastLogin", true],
+      ["IP", esc(p.lastLogin.ip), "lastLogin", true],
+      ["Country", esc(p.lastLogin.country), "lastLogin"],
       ["Device", esc(p.lastLogin.device), "devices"]
     ]) + "</section>";
     html += '<section class="fsec"' + n() + '><h4>Recent deposits &amp; withdrawals</h4><table class="tx"><thead><tr><th>Date</th><th>Type</th><th class="amt">Amount</th><th>Detail</th></tr></thead><tbody>' +
       p.transactions.map((t) => {
         const pending = /pending|hold/i.test(t.type);
         const out = /withdrawal/i.test(t.type);
-        return "<tr class=\"" + (pending ? "pending" : out ? "out" : "in") + '"' + (out ? ' data-field="withdrawals"' : "") + "><td>" + esc(t.date) +
+        return "<tr class=\"" + (pending ? "pending" : out ? "out" : "in") + '"' + (' data-field="' + (out ? "withdrawals" : "deposits") + '"') + "><td>" + esc(t.date) +
           '</td><td class="tx-type">' + esc(t.type) + '</td><td class="amt">' + money(t.amount) + "</td><td>" + esc(t.detail) + "</td></tr>";
       }).join("") + "</tbody></table></section>";
     if (p.flags && p.flags.length) {
       html += '<section class="fsec"' + n() + '><h4>Account notes</h4><ul class="flags">' +
-        p.flags.map((f) => '<li class="flagline">' + icon("alert") + "<span>" + esc(f) + "</span></li>").join("") + "</ul></section>";
+        p.flags.map((f) => '<li class="flagline" data-field="notes">' + icon("alert") + "<span>" + esc(f) + "</span></li>").join("") + "</ul></section>";
     }
     if (state.cs && state.cs.logChecked) {
       const l = state.call.log;
       html += '<div class="logbox' + (ui.freshLog ? " fresh" : "") + '"><h4>' + icon("log") + "Session log — this call</h4>" + kv([
-        ["Time", esc(l.time), null, true],
-        ["IP", esc(l.ip), null, true],
-        ["Country", esc(l.country)],
-        ["Device", esc(l.device)],
-        ["Note", esc(l.note)]
+        ["Time", esc(l.time), "log-time", true],
+        ["IP", esc(l.ip), "log-ip", true],
+        ["Country", esc(l.country), "log-country"],
+        ["Device", esc(l.device), "log-device"],
+        ["Note", esc(l.note), "log-note"]
       ]) + "</div>";
       ui.freshLog = false;
     }
@@ -377,6 +381,10 @@
       node = el("div", "bubble " + line.who, '<span class="who">' + esc(label) + "</span>" + esc(line.text));
       if (line.debugMark) {
         node.appendChild(el("span", "debug-mark " + line.debugMark.cls, line.debugMark.text));
+      }
+      if (line.src && (line.who === "caller" || line.who === "other")) {
+        node.dataset.src = line.src;
+        node.title = "Click to challenge this statement";
       }
     }
     t.appendChild(node);
@@ -676,7 +684,7 @@
     notifyTab("dossier");
     // Compliance warnings arrive as alerts.
     r.violations.forEach((v) => toast({ kind: "alert", from: "Compliance", role: "Rule " + v.id.replace("R", ""), text: "Strike recorded: " + v.text }));
-    r.notes.filter((n) => !/^Report note/.test(n)).forEach((n) => toast({ kind: "alert", from: "Compliance", role: "Lock review", text: n }));
+    r.notes.filter((n) => !/^Report note/.test(n)).forEach((n) => toast({ kind: "alert", from: "Compliance", role: "Call review", text: n }));
     if (FX.fast()) return;
     await FX.wait(260, 0);
     FX.replay($("dossier-panel"), "impact");
@@ -836,7 +844,9 @@
     }
     notifyTab("dossier");
     advanceClock(DATA.timeCosts.opening);
-    await playLines([{ who: "system", text: "Incoming call connected." }, { who: "agent", text: DATA.text.greeting }].concat(state.call.opening));
+    const opening = state.call.opening.map((l, i) => Object.assign({ src: "opening:" + i }, l));
+    await playLines([{ who: "system", text: "Incoming call connected." }, { who: "agent", text: DATA.text.greeting }].concat(opening));
+    if (state.callIndex === 0 && DATA.text.challengeTip) addLine({ who: "system", text: DATA.text.challengeTip });
     await fireEvents("opening");
     afterTurn();
   }
@@ -910,7 +920,7 @@
       : { cls: "ko", text: "[DEBUG: wrong/evasive]" };
     const lines = [{ who: "agent", text: q.prompt }];
     if (a.tell) lines.push({ who: "tell", text: a.tell });
-    lines.push({ who: "caller", text: a.text, debugMark: mark });
+    lines.push({ who: "caller", text: a.text, debugMark: mark, src: "answer:" + qid });
     await playLines(lines);
     await fireEvents("afterQuestion:" + cs.asked.length);
     afterTurn();
@@ -967,9 +977,78 @@
     cs.usedDialogue.push(id);
     if (d.sets) cs.flags[d.sets] = true;
     advanceClock(DATA.timeCosts.reply);
-    await playLines([{ who: "agent", text: d.label }].concat(d.lines));
+    await playLines([{ who: "agent", text: d.label }].concat(d.lines.map((l, i) => Object.assign({ src: "dialogue:" + id + ":" + i }, l))));
     await fireEvents("afterDialogue:" + id);
     afterTurn();
+  }
+
+  // ---------- Challenging a statement ----------
+  // Click a caller's line, then the entry in the customer file that contradicts it.
+  let pick = null;
+  function canAct() { return !!state.cs && !state.busy && !isModalOpen(); }
+  function startPick(node) {
+    if (!canAct()) return;
+    if (pick && pick.node === node) { cancelPick(); return; }
+    cancelPick();
+    pick = { src: node.dataset.src, node };
+    node.classList.add("picked");
+    document.body.classList.add("challenging");
+    const hint = el("div", "challenge-hint",
+      "<span>" + icon("alert") + "Now click the entry in the customer file that contradicts this.</span>" +
+      '<button type="button" class="btn" id="btn-pick-cancel">Cancel</button>');
+    hint.id = "challenge-hint";
+    $("dossier-panel").appendChild(hint);
+    $("btn-pick-cancel").onclick = cancelPick;
+    notifyTab("dossier");
+  }
+  function cancelPick() {
+    if (!pick) return;
+    pick.node.classList.remove("picked");
+    pick = null;
+    document.body.classList.remove("challenging");
+    const h = $("challenge-hint");
+    if (h) h.remove();
+  }
+  function quoteOf(src) {
+    const node = document.querySelector('#transcript [data-src="' + src + '"]');
+    const who = node && node.querySelector(".who");
+    let text = node ? node.textContent : "";
+    if (who) text = text.slice(who.textContent.length);
+    text = text.replace(/\[DEBUG:[^\]]*\]/, "").trim();
+    return text.length > 70 ? text.slice(0, 67).trim() + "…" : text;
+  }
+  async function challenge(src, field) {
+    const cs = state.cs;
+    if (!cs || state.busy || isModalOpen()) return;
+    cancelPick();
+    const call = state.call;
+    const c = (call.contradictions || []).find((x) => x.line === src && [].concat(x.field).includes(field));
+    if (c && cs.found.includes(c.id)) {
+      addLine({ who: "system", text: "You already caught that one." });
+      return;
+    }
+    advanceClock(DATA.timeCosts.reply);
+    const lines = [{ who: "agent", text: "You said: \u201c" + quoteOf(src) + "\u201d That's not what I have on file." }];
+    if (c) {
+      cs.found.push(c.id);
+      if (c.flag) cs.flags[c.flag] = true;
+      lines.push.apply(lines, c.reply);
+      lines.push({ who: "system", text: "Contradiction noted in the file." });
+    } else {
+      cs.misses += 1;
+      lines.push({ who: "caller", text: "That's right, though. Check again." });
+    }
+    await playLines(lines);
+    afterTurn();
+  }
+  function onTranscriptClick(e) {
+    const node = e.target.closest(".bubble[data-src]");
+    if (node) startPick(node);
+  }
+  function onDossierClick(e) {
+    if (!pick) return;
+    const f = e.target.closest("#dossier [data-field]");
+    if (f) challenge(pick.src, f.dataset.field);
   }
 
   // Called after every investigation step.
@@ -1150,6 +1229,7 @@
   async function decide(decision, freezeReason) {
     const call = state.call;
     const cs = state.cs;
+    cancelPick();
     cs.decision = decision;
     cs.freezeReason = freezeReason || null;
     advanceClock(DATA.timeCosts.decision);
@@ -1169,6 +1249,11 @@
       }
     }
 
+    if (cs.misses && call.truth.kind === "legit") {
+      satDelta -= 3 * cs.misses;
+      notes.push("You told a genuine customer they were lying " + (cs.misses === 1 ? "once" : cs.misses + " times") + ". They noticed.");
+    }
+
     const violations = ruleViolations(call, cs, decision);
     state.strikes += violations.length;
 
@@ -1185,7 +1270,7 @@
       call, decision, freezeReason: cs.freezeReason, grade: out.grade, text: out.text,
       satDelta, speedDelta, loss: out.loss, saved: out.saved, duration,
       violations, notes, flags: Object.assign({}, cs.flags), asked: cs.asked.slice(),
-      usedLog: cs.logChecked, usedDialogue: cs.usedDialogue.slice(), callback: cs.callbackResult, email: cs.emailResult, events: cs.notes.slice()
+      usedLog: cs.logChecked, usedDialogue: cs.usedDialogue.slice(), found: cs.found.slice(), misses: cs.misses, callback: cs.callbackResult, email: cs.emailResult, events: cs.notes.slice()
     };
     state.results.push(result);
     state.cs = null;
@@ -1349,6 +1434,10 @@
         ". <strong>Best:</strong> " + esc((c._defensible || []).map((d) => DECISION_LABELS[d] + (d === "freeze" && c._bestReason ? " (" + reasonLabel(c._bestReason) + ")" : "")).join(" / ")) + "</div>";
       html += '<div class="truth"><strong>Key evidence</strong> <span class="muted">(✓ = you uncovered it)</span></div><ul>' +
         c.clues.map((cl) => '<li class="' + (clueSeen(cl, r) ? "seen" : "missed") + '">' + esc(cl.text) + "</li>").join("") + "</ul>";
+      const total = (c.contradictions || []).length;
+      if (total) html += '<div class="truth"><strong>Lies caught:</strong> ' + r.found.length + " of " + total +
+        ((c.contradictions || []).filter((x) => !r.found.includes(x.id)).map((x) => x.hint).filter(Boolean).length
+          ? ' <span class="muted">(missed: ' + esc((c.contradictions || []).filter((x) => !r.found.includes(x.id)).map((x) => x.hint).filter(Boolean).join("; ")) + ")</span>" : "") + "</div>";
       html += '<div class="truth muted">Why it was tricky: ' + esc(c.ambiguity) + "</div>";
       r.violations.forEach((v) => { html += '<div class="strike">' + icon("alert") + "<span>Strike — Rule " + esc(v.id.replace("R", "")) + ": " + esc(v.text) + "</span></div>"; });
       r.notes.filter((n) => !n.startsWith("Report note")).forEach((n) => { html += '<div class="truth"><em>' + esc(n) + "</em></div>"; });
@@ -1402,6 +1491,8 @@
     document.querySelectorAll("#actions button").forEach((b) => {
       b.addEventListener("click", () => onAction(b.dataset.action));
     });
+    $("transcript").addEventListener("click", onTranscriptClick);
+    $("dossier").addEventListener("click", onDossierClick);
     document.addEventListener("keydown", (e) => {
       if (e.key === "`" || e.key === "F2") { e.preventDefault(); toggleDebug(); }
       if (e.key === "Escape") onEscape();
@@ -1508,6 +1599,7 @@
   }
   function onEscape() {
     if (loginOpen()) { if (!$("howto").hidden) toggleHowto(false); return; }
+    if (pick) { cancelPick(); return; }
     if (isMessengerOpen()) { setMessengerOpen(false); return; }
     if (document.body.classList.contains("manual-open")) { setManualOpen(false); return; }
     // Only dismissible dialogs (those with a Cancel button) close on Escape.
@@ -1529,6 +1621,8 @@
   // ---------- Data validation ----------
   // Checks that every call is complete and has at least one defensible correct decision.
   const DECISIONS = ["approve", "deny", "freeze"];
+  const CHALLENGE_FIELDS = ["name", "dob", "address", "country", "phone", "email", "accountCreated", "balance", "firstDeposit",
+    "withdrawals", "deposits", "devices", "lastLogin", "notes", "request", "log-time", "log-ip", "log-country", "log-device", "log-note"];
   function reasonLabel(id) {
     const r = DATA.freezeReasons.find((x) => x.id === id);
     return r ? r.label : id;
@@ -1559,6 +1653,7 @@
       // Flags the player can actually obtain through dialogue and event choices.
       const reachable = new Set();
       (call.events || []).forEach((ev) => (ev.choices || []).forEach((c) => { if (c.flag) reachable.add(c.flag); }));
+      (call.contradictions || []).forEach((c) => { if (c.flag) reachable.add(c.flag); });
       (call.events || []).forEach((ev) => {
         if (ev.type !== "timed") return;
         if (!(ev.seconds > 0) || (ev.choices || []).length < 2 || !ev.timeout) P("timed event " + ev.id + " needs seconds, 2+ choices and a timeout");
@@ -1611,6 +1706,19 @@
       });
       if (fixed + Math.min(3, qClues.size) < 2) P("fewer than 2 discriminating clues reachable");
       if (!call.ambiguity) P("no ambiguity note");
+
+      // Contradictions: each must point at a real caller line and a real file entry.
+      if (call.truth.kind === "legit" && (call.contradictions || []).length) P("a genuine caller should not have contradictions");
+      (call.contradictions || []).forEach((c) => {
+        const [kind, a, b] = c.line.split(":");
+        let line = null;
+        if (kind === "answer") line = call.answers[a] && questionIds.includes(a) ? { who: "caller" } : null;
+        else if (kind === "opening") line = call.opening[Number(a)];
+        else if (kind === "dialogue") { const d = (call.dialogue || []).find((x) => x.id === a); line = d && d.lines[Number(b)]; }
+        if (!line || (line.who !== "caller" && line.who !== "other")) P("contradiction " + c.id + " points at no caller line (" + c.line + ")");
+        [].concat(c.field).forEach((f) => { if (!CHALLENGE_FIELDS.includes(f)) P("contradiction " + c.id + " uses unknown field " + f); });
+        if (!(c.reply || []).length) P("contradiction " + c.id + " has no reply");
+      });
       call._defensible = defensible;
     });
     return problems;
@@ -1655,6 +1763,7 @@
   window.Verified = {
     state,
     expireTimer() { if (timedExpire) timedExpire(); },
+    challenge,
     setFast() { state.lineDelay = 0; document.documentElement.classList.add("fx-off"); closeLogin(); },
     debug: toggleDebug,
     validate: () => validateDay(state.day),
