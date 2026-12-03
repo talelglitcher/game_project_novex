@@ -995,11 +995,12 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
     /* One art pixel of the 400x224 background, as rendered on screen */
     --px: calc(max(100vw, 100vh * 400 / 224) / 400);
     --mpx: calc(var(--px) * .45);       /* monitor bezel pixel */
-    --top: max(52px, 9vh);
+    --top: max(22px, 3.2vh);
     --dky: calc(var(--px) * .78);        /* desk drawn slightly flattened, like a viewing angle */
-    --bottom: calc(43 * var(--dky));     /* desk visible below the monitor */
+    --bottom: calc(30 * var(--dky));     /* desk visible below the monitor */
     /* Proportional margins: the composition stays the same at any browser zoom */
-    --side: clamp(36px, calc((100vw - 1280px) * .2125 + 36px), 8.85vw);
+    /* Proportional margins: a big screen, with the office still visible on both sides */
+    --side: clamp(28px, 3.6vw, 96px);
     --ui-zoom: .8;                       /* denser desk UI inside the monitor */
   }
   body { background: #070a0b; }

@@ -950,3 +950,11 @@ body.challenging #screen #dossier .file-head[data-field]:hover {
 #login .login-word { white-space: nowrap; font-size: clamp(34px, 3.7cqw, 58px); }
 #login .login-brand { width: min(640px, 100%); }
 @container screen (max-width: 900px) { #login .login-word { white-space: normal; } }
+/* Morning briefing: compact enough to fit without scrolling */
+#screen .modal.briefing { padding: calc(28px + 16px) 24px 18px; }
+.brief-hero h2 { font-size: 23px !important; margin: 0 0 6px !important; }
+.brief-lead { font-size: 14.5px !important; margin: 0 0 14px !important; }
+.brief-facts { margin-bottom: 16px; } .brief-facts li { padding: 9px 12px; } .brief-facts b { font-size: 22px; }
+.brief-rules { gap: 8px; } .brief-rules li { padding: 10px 14px; } .brief-rules p { font-size: 14px !important; }
+.brief-num { width: 26px; height: 26px; font-size: 13px; }
+.brief-tip { margin-top: 12px !important; } #screen .modal.briefing .btns { margin-top: 14px; }
