@@ -63,6 +63,8 @@
       flags: {},
       firedEvents: [],
       usedDialogue: [],
+      found: [],        // contradictions the agent caught
+      misses: 0,        // challenges that were wrong
       startClock: state.clock,
       notes: []
     };
@@ -239,7 +241,9 @@
     DATA.questions.forEach((q) => {
       html += "<li>" + esc(q.label) + ' <span class="rel ' + q.reliability + '">[' + rel[q.reliability] + "]</span></li>";
     });
-    html += "</ul><h3>Warning signs</h3><ul>" +
+    html += "</ul><h3>Catching a lie</h3><p>Click something the caller said, then the entry in the customer file that contradicts it. " +
+      "A real contradiction rattles a fraudster. Accusing a genuine customer costs satisfaction.</p>";
+    html += "<h3>Warning signs</h3><ul>" +
       "<li>Knows public data perfectly but not their own history.</li>" +
       "<li>Pauses, whispering, answers that sound read out or arrive one question late.</li>" +
       "<li>Pressure: urgency, tears, threats, flattery, name-dropping.</li>" +
@@ -276,47 +280,47 @@
     let html = '<div class="file-head" data-field="name"' + n() + '><div class="avatar" aria-hidden="true">' + esc(initials(p.name)) + "</div>" +
       '<div class="file-id"><div class="name">' + esc(p.name) + '</div><div class="sub">' + esc(p.id) + " · " + esc(p.country) + "</div></div>" +
       '<div class="file-balance"><label>Balance</label><b>' + money(p.balance) + "</b></div></div>";
-    html += '<div class="request-card"' + n() + "><label>" + icon("alert") + "Pending request</label><p>" + esc(state.call.request.label) + "</p></div>";
+    html += '<div class="request-card" data-field="request"' + n() + "><label>" + icon("alert") + "Pending request</label><p>" + esc(state.call.request.label) + "</p></div>";
     html += '<section class="fsec"' + n() + "><h4>Identity</h4>" + kv([
       ["Date of birth", esc(p.dob), "dob", true],
-      ["Country", esc(p.country)],
+      ["Country", esc(p.country), "country"],
       ["Address", esc(p.address), "address"]
     ]) + "</section>";
     html += '<section class="fsec"' + n() + "><h4>Account &amp; security</h4>" + kv([
       ["Account created", esc(p.accountCreated), "accountCreated", true],
       ["2FA", p.twoFA ? '<span class="tag on">ACTIVE</span>' : '<span class="tag off">OFF</span>'],
       ["Registered phone", esc(p.phone), "phone", true],
-      ["Registered email", esc(p.email)],
-      ["Balance", money(p.balance), null, true],
+      ["Registered email", esc(p.email), "email"],
+      ["Balance", money(p.balance), "balance", true],
       ["First deposit", money(p.firstDeposit.amount) + " on " + esc(p.firstDeposit.date), "firstDeposit", true]
     ]) + "</section>";
     html += '<section class="fsec" data-field="devices"' + n() + '><h4>Known devices</h4><ul class="dev-list">' +
       p.knownDevices.map((d) => "<li>" + esc(d) + "</li>").join("") + "</ul></section>";
     html += '<section class="fsec"' + n() + "><h4>Last login</h4>" + kv([
-      ["Time", esc(p.lastLogin.time), null, true],
-      ["IP", esc(p.lastLogin.ip), null, true],
-      ["Country", esc(p.lastLogin.country)],
+      ["Time", esc(p.lastLogin.time), "lastLogin", true],
+      ["IP", esc(p.lastLogin.ip), "lastLogin", true],
+      ["Country", esc(p.lastLogin.country), "lastLogin"],
       ["Device", esc(p.lastLogin.device), "devices"]
     ]) + "</section>";
     html += '<section class="fsec"' + n() + '><h4>Recent deposits &amp; withdrawals</h4><table class="tx"><thead><tr><th>Date</th><th>Type</th><th class="amt">Amount</th><th>Detail</th></tr></thead><tbody>' +
       p.transactions.map((t) => {
         const pending = /pending|hold/i.test(t.type);
         const out = /withdrawal/i.test(t.type);
-        return "<tr class=\"" + (pending ? "pending" : out ? "out" : "in") + '"' + (out ? ' data-field="withdrawals"' : "") + "><td>" + esc(t.date) +
+        return "<tr class=\"" + (pending ? "pending" : out ? "out" : "in") + '"' + (' data-field="' + (out ? "withdrawals" : "deposits") + '"') + "><td>" + esc(t.date) +
           '</td><td class="tx-type">' + esc(t.type) + '</td><td class="amt">' + money(t.amount) + "</td><td>" + esc(t.detail) + "</td></tr>";
       }).join("") + "</tbody></table></section>";
     if (p.flags && p.flags.length) {
       html += '<section class="fsec"' + n() + '><h4>Account notes</h4><ul class="flags">' +
-        p.flags.map((f) => '<li class="flagline">' + icon("alert") + "<span>" + esc(f) + "</span></li>").join("") + "</ul></section>";
+        p.flags.map((f) => '<li class="flagline" data-field="notes">' + icon("alert") + "<span>" + esc(f) + "</span></li>").join("") + "</ul></section>";
     }
     if (state.cs && state.cs.logChecked) {
       const l = state.call.log;
       html += '<div class="logbox' + (ui.freshLog ? " fresh" : "") + '"><h4>' + icon("log") + "Session log — this call</h4>" + kv([
-        ["Time", esc(l.time), null, true],
-        ["IP", esc(l.ip), null, true],
-        ["Country", esc(l.country)],
-        ["Device", esc(l.device)],
-        ["Note", esc(l.note)]
+        ["Time", esc(l.time), "log-time", true],
+        ["IP", esc(l.ip), "log-ip", true],
+        ["Country", esc(l.country), "log-country"],
+        ["Device", esc(l.device), "log-device"],
+        ["Note", esc(l.note), "log-note"]
       ]) + "</div>";
       ui.freshLog = false;
     }
@@ -378,6 +382,10 @@
       if (line.debugMark) {
         node.appendChild(el("span", "debug-mark " + line.debugMark.cls, line.debugMark.text));
       }
+      if (line.src && (line.who === "caller" || line.who === "other")) {
+        node.dataset.src = line.src;
+        node.title = "Click to challenge this statement";
+      }
     }
     t.appendChild(node);
     scrollTranscript();
@@ -432,7 +440,8 @@
   function availableDialogue() {
     if (!state.call || !state.cs) return [];
     return (state.call.dialogue || []).filter((d) =>
-      !state.cs.usedDialogue.includes(d.id) && (!d.requires || state.cs.flags[d.requires]));
+      !state.cs.usedDialogue.includes(d.id) && (!d.requires || state.cs.flags[d.requires]) &&
+      !(d.blockedBy && state.cs.flags[d.blockedBy]));
   }
   function renderReplies() {
     const box = $("replies");
@@ -455,7 +464,7 @@
     document.querySelectorAll("#actions button").forEach((b) => {
       b.disabled = !active || !actionAllowed(b.dataset.action);
     });
-    document.querySelectorAll("#replies .chip").forEach((b) => { b.disabled = !active; });
+    document.querySelectorAll("#replies .chip:not(.timed)").forEach((b) => { b.disabled = !active; });
   }
   function actionAllowed(action) {
     const cs = state.cs;
@@ -655,8 +664,7 @@
   const STAMPS = {
     approve: ["APPROVED", "Request granted"],
     deny: ["DENIED", "Request refused"],
-    escalate: ["ESCALATED", "To Security"],
-    freeze: ["FROZEN", "Account locked"]
+    freeze: ["LOCKED", "Reported to Security"]
   };
   async function decisionFx(r) {
     // Floating deltas over the gauges, red flash when money leaves.
@@ -670,13 +678,13 @@
     // Stamp on the customer file.
     const layer = $("stamp-layer");
     const st = STAMPS[r.decision];
-    layer.innerHTML = (r.decision === "freeze" ? '<div class="frost"></div><div class="frost-lock">' + icon("lock") + "Frozen</div>" : "") +
+    layer.innerHTML = (r.decision === "freeze" ? '<div class="frost"></div><div class="frost-lock">' + icon("lock") + "Locked</div>" : "") +
       '<div class="stamp-wrap"><div class="stamp ' + r.decision + '" role="img" aria-label="' + st[0] + '">' + st[0] +
       "<small>" + esc(st[1]) + " · " + fmtClock(state.clock) + "</small></div></div>";
     notifyTab("dossier");
     // Compliance warnings arrive as alerts.
     r.violations.forEach((v) => toast({ kind: "alert", from: "Compliance", role: "Rule " + v.id.replace("R", ""), text: "Strike recorded: " + v.text }));
-    r.notes.filter((n) => !/^Freeze note/.test(n)).forEach((n) => toast({ kind: "alert", from: "Compliance", role: "Freeze review", text: n }));
+    r.notes.filter((n) => !/^Report note/.test(n)).forEach((n) => toast({ kind: "alert", from: "Compliance", role: "Call review", text: n }));
     if (FX.fast()) return;
     await FX.wait(260, 0);
     FX.replay($("dossier-panel"), "impact");
@@ -836,7 +844,9 @@
     }
     notifyTab("dossier");
     advanceClock(DATA.timeCosts.opening);
-    await playLines([{ who: "system", text: "Incoming call connected." }, { who: "agent", text: DATA.text.greeting }].concat(state.call.opening));
+    const opening = state.call.opening.map((l, i) => Object.assign({ src: "opening:" + i }, l));
+    await playLines([{ who: "system", text: "Incoming call connected." }, { who: "agent", text: DATA.text.greeting }].concat(opening));
+    if (state.callIndex === 0 && DATA.text.challengeTip) addLine({ who: "system", text: DATA.text.challengeTip });
     await fireEvents("opening");
     afterTurn();
   }
@@ -856,7 +866,6 @@
       email: sendEmail,
       approve: () => decide("approve"),
       deny: () => decide("deny"),
-      escalate: () => decide("escalate"),
       freeze: openFreezeNotes
     };
     if (handlers[action]) handlers[action]();
@@ -911,7 +920,7 @@
       : { cls: "ko", text: "[DEBUG: wrong/evasive]" };
     const lines = [{ who: "agent", text: q.prompt }];
     if (a.tell) lines.push({ who: "tell", text: a.tell });
-    lines.push({ who: "caller", text: a.text, debugMark: mark });
+    lines.push({ who: "caller", text: a.text, debugMark: mark, src: "answer:" + qid });
     await playLines(lines);
     await fireEvents("afterQuestion:" + cs.asked.length);
     afterTurn();
@@ -968,9 +977,78 @@
     cs.usedDialogue.push(id);
     if (d.sets) cs.flags[d.sets] = true;
     advanceClock(DATA.timeCosts.reply);
-    await playLines([{ who: "agent", text: d.label }].concat(d.lines));
+    await playLines([{ who: "agent", text: d.label }].concat(d.lines.map((l, i) => Object.assign({ src: "dialogue:" + id + ":" + i }, l))));
     await fireEvents("afterDialogue:" + id);
     afterTurn();
+  }
+
+  // ---------- Challenging a statement ----------
+  // Click a caller's line, then the entry in the customer file that contradicts it.
+  let pick = null;
+  function canAct() { return !!state.cs && !state.busy && !isModalOpen(); }
+  function startPick(node) {
+    if (!canAct()) return;
+    if (pick && pick.node === node) { cancelPick(); return; }
+    cancelPick();
+    pick = { src: node.dataset.src, node };
+    node.classList.add("picked");
+    document.body.classList.add("challenging");
+    const hint = el("div", "challenge-hint",
+      "<span>" + icon("alert") + "Now click the entry in the customer file that contradicts this.</span>" +
+      '<button type="button" class="btn" id="btn-pick-cancel">Cancel</button>');
+    hint.id = "challenge-hint";
+    $("dossier-panel").appendChild(hint);
+    $("btn-pick-cancel").onclick = cancelPick;
+    notifyTab("dossier");
+  }
+  function cancelPick() {
+    if (!pick) return;
+    pick.node.classList.remove("picked");
+    pick = null;
+    document.body.classList.remove("challenging");
+    const h = $("challenge-hint");
+    if (h) h.remove();
+  }
+  function quoteOf(src) {
+    const node = document.querySelector('#transcript [data-src="' + src + '"]');
+    const who = node && node.querySelector(".who");
+    let text = node ? node.textContent : "";
+    if (who) text = text.slice(who.textContent.length);
+    text = text.replace(/\[DEBUG:[^\]]*\]/, "").trim();
+    return text.length > 70 ? text.slice(0, 67).trim() + "…" : text;
+  }
+  async function challenge(src, field) {
+    const cs = state.cs;
+    if (!cs || state.busy || isModalOpen()) return;
+    cancelPick();
+    const call = state.call;
+    const c = (call.contradictions || []).find((x) => x.line === src && [].concat(x.field).includes(field));
+    if (c && cs.found.includes(c.id)) {
+      addLine({ who: "system", text: "You already caught that one." });
+      return;
+    }
+    advanceClock(DATA.timeCosts.reply);
+    const lines = [{ who: "agent", text: "You said: \u201c" + quoteOf(src) + "\u201d That's not what I have on file." }];
+    if (c) {
+      cs.found.push(c.id);
+      if (c.flag) cs.flags[c.flag] = true;
+      lines.push.apply(lines, c.reply);
+      lines.push({ who: "system", text: "Contradiction noted in the file." });
+    } else {
+      cs.misses += 1;
+      lines.push({ who: "caller", text: "That's right, though. Check again." });
+    }
+    await playLines(lines);
+    afterTurn();
+  }
+  function onTranscriptClick(e) {
+    const node = e.target.closest(".bubble[data-src]");
+    if (node) startPick(node);
+  }
+  function onDossierClick(e) {
+    if (!pick) return;
+    const f = e.target.closest("#dossier [data-field]");
+    if (f) challenge(pick.src, f.dataset.field);
   }
 
   // Called after every investigation step.
@@ -992,14 +1070,72 @@
     const cs = state.cs;
     for (const ev of state.call.events || []) {
       if (cs.firedEvents.includes(ev.id) || !ev.triggers.includes(trigger)) continue;
+      if (ev.unless && cs.flags[ev.unless]) continue;
       cs.firedEvents.push(ev.id);
       if (ev.lines) await playLines(ev.lines);
-      const choice = await showEventChoice(ev);
+      const choice = ev.type === "timed" ? await showTimedChoice(ev) : await showEventChoice(ev);
       cs.notes.push({ event: ev.id, choice: choice.id });
       if (choice.flag) { cs.flags[choice.flag] = true; state.dayFlags[choice.flag] = true; }
       if (choice.lines) await playLines(choice.lines);
     }
     return true;
+  }
+
+  // ---------- Timed replies ----------
+  // A few tense moments must be answered before a countdown runs out.
+  // The countdown is switched off under prefers-reduced-motion.
+  let timedExpire = null;
+  function showTimedChoice(ev) {
+    return new Promise((resolve) => {
+      const box = $("replies");
+      const untimed = FX.reduced();
+      const secs = ev.seconds || 10;
+      state.busy = true;
+      updateActionButtons();
+      box.innerHTML = "";
+      const wrap = el("div", "timed-box" + (untimed ? " untimed" : ""),
+        '<div class="timed-head"><span class="label">' + esc(ev.prompt || "Answer now") + "</span>" +
+        (untimed ? "" : '<b class="timed-secs" aria-hidden="true">' + secs + "</b>") + "</div>" +
+        (untimed ? "" : '<div class="timer" aria-hidden="true"><i style="animation-duration:' + secs + 's"></i></div>'));
+      box.appendChild(wrap);
+      let done = false;
+      let tick = null;
+      let timer = null;
+      const finish = (choice) => {
+        if (done) return;
+        done = true;
+        clearInterval(tick);
+        clearTimeout(timer);
+        timedExpire = null;
+        box.innerHTML = "";
+        state.busy = false;
+        resolve(choice);
+      };
+      ev.choices.forEach((c, i) => {
+        const b = el("button", "chip timed", esc(c.label));
+        b.style.setProperty("--i", i);
+        b.dataset.timed = c.id;
+        b.onclick = () => {
+          advanceClock(DATA.timeCosts.reply);
+          finish(Object.assign({}, c, { lines: [{ who: "agent", text: c.label }].concat(c.lines || []) }));
+        };
+        wrap.appendChild(b);
+      });
+      const expire = () => finish(Object.assign({ id: "timeout" }, ev.timeout || {}));
+      timedExpire = expire;
+      if (!untimed) {
+        let left = secs;
+        tick = setInterval(() => {
+          left -= 1;
+          const n = wrap.querySelector(".timed-secs");
+          if (n) n.textContent = Math.max(0, left);
+          if (left <= 3) wrap.classList.add("urgent");
+        }, 1000);
+        timer = setTimeout(expire, secs * 1000);
+      }
+      const first = wrap.querySelector("button");
+      if (first) first.focus({ preventScroll: true });
+    });
   }
 
   function showEventChoice(ev) {
@@ -1049,21 +1185,20 @@
   }
 
   // ---------- Decisions ----------
-  const DECISION_LABELS = { approve: "Approved", deny: "Denied", escalate: "Escalated to Security", freeze: "Account frozen" };
+  const DECISION_LABELS = { approve: "Approved", deny: "Denied", freeze: "Locked & reported to Security" };
   const DECISION_LINES = {
     approve: "Okay. I've approved that request for you.",
     deny: "I'm sorry, I can't approve this request today.",
-    escalate: "I'm transferring this to our Security team. They'll take it from here.",
-    freeze: "For your protection, I'm placing a temporary freeze on this account."
+    freeze: "I'm locking this account for its protection and passing the case to our Security team."
   };
   const GRADE_STEP_DOWN = { correct: "acceptable", acceptable: "wrong", wrong: "wrong" };
 
   function openFreezeNotes() {
-    let html = '<div class="eyebrow" style="color:var(--ice)">' + icon("lock") + ' Account freeze</div><h2>Freeze account — notes</h2><p>Select the justification that will be attached to this freeze.</p><div class="option-list">';
+    let html = '<div class="eyebrow" style="color:var(--ice)">' + icon("lock") + ' Lock &amp; report</div><h2>Report to Security</h2><p>The account is locked at once. Choose the reason Security will read in your report.</p><div class="option-list">';
     DATA.freezeReasons.forEach((r, i) => {
       html += '<label style="--i:' + i + '"><input type="radio" name="freeze-reason" value="' + r.id + '"> ' + esc(r.label) + "</label>";
     });
-    html += '</div><div class="btns"><button class="btn" id="btn-cancel">Cancel</button><button class="btn ice" id="btn-freeze" disabled>Confirm freeze</button></div>';
+    html += '</div><div class="btns"><button class="btn" id="btn-cancel">Cancel</button><button class="btn ice" id="btn-freeze" disabled>Lock &amp; send report</button></div>';
     const m = openModal(html, { cls: "freeze-notes" });
     m.querySelectorAll("input[name=freeze-reason]").forEach((r) => { r.onchange = () => { $("btn-freeze").disabled = false; }; });
     $("btn-cancel").onclick = closeModal;
@@ -1075,9 +1210,12 @@
   }
 
   // Resolve the outcome of a decision, applying flag-based variants (e.g. victim convinced).
+  // A lock can also have a reason-specific outcome (e.g. "Security to verify the customer" for a genuine caller).
   function resolveOutcome(call, cs, decision) {
     const base = call.outcomes[decision];
     let out = { grade: base.grade, sat: base.sat || 0, loss: base.loss || 0, saved: base.saved || 0, text: base.text };
+    const special = decision === "freeze" && base.byReason && base.byReason[cs.freezeReason];
+    if (special) out = Object.assign({}, out, special, { byReason: true });
     (base.variants || []).forEach((v) => {
       if (cs.flags[v.flag]) out = Object.assign({}, out, v, { flag: undefined });
     });
@@ -1091,6 +1229,7 @@
   async function decide(decision, freezeReason) {
     const call = state.call;
     const cs = state.cs;
+    cancelPick();
     cs.decision = decision;
     cs.freezeReason = freezeReason || null;
     advanceClock(DATA.timeCosts.decision);
@@ -1102,12 +1241,17 @@
 
     if (decision === "freeze") {
       const reason = DATA.freezeReasons.find((r) => r.id === freezeReason);
-      notes.push("Freeze note: \"" + (reason ? reason.label : "none") + "\"");
-      if ((call.validFreezeReasons || []).length && !call.validFreezeReasons.includes(freezeReason)) {
+      notes.push("Report note: \"" + (reason ? reason.label : "none") + "\"");
+      if (!out.byReason && (call.validFreezeReasons || []).length && !call.validFreezeReasons.includes(freezeReason)) {
         out.grade = GRADE_STEP_DOWN[out.grade];
         satDelta -= 3;
-        notes.push("The freeze reason does not match the situation. Compliance has questions.");
+        notes.push("The reason in your report does not match the situation. Compliance has questions.");
       }
+    }
+
+    if (cs.misses && call.truth.kind === "legit") {
+      satDelta -= 3 * cs.misses;
+      notes.push("You told a genuine customer they were lying " + (cs.misses === 1 ? "once" : cs.misses + " times") + ". They noticed.");
     }
 
     const violations = ruleViolations(call, cs, decision);
@@ -1126,7 +1270,7 @@
       call, decision, freezeReason: cs.freezeReason, grade: out.grade, text: out.text,
       satDelta, speedDelta, loss: out.loss, saved: out.saved, duration,
       violations, notes, flags: Object.assign({}, cs.flags), asked: cs.asked.slice(),
-      usedLog: cs.logChecked, usedDialogue: cs.usedDialogue.slice(), callback: cs.callbackResult, email: cs.emailResult, events: cs.notes.slice()
+      usedLog: cs.logChecked, usedDialogue: cs.usedDialogue.slice(), found: cs.found.slice(), misses: cs.misses, callback: cs.callbackResult, email: cs.emailResult, events: cs.notes.slice()
     };
     state.results.push(result);
     state.cs = null;
@@ -1143,7 +1287,7 @@
     return '<span class="' + cls + '">' + label + " " + (v > 0 ? "+" : "") + v + (unit || "") + "</span>";
   }
 
-  const DECISION_ICONS = { approve: "check", deny: "x", escalate: "shield", freeze: "lock" };
+  const DECISION_ICONS = { approve: "check", deny: "x", freeze: "lock" };
   function showCallSummary(r) {
     let html = '<div class="outcome outcome-' + r.decision + '"><div class="outcome-badge">' + icon(DECISION_ICONS[r.decision]) + "</div><div>" +
       '<div class="eyebrow">Call ' + (state.callIndex + 1) + " of " + state.day.calls.length + " · " + esc(r.call.profile.name) + "</div>" +
@@ -1179,7 +1323,7 @@
     noLeakOnlyVerification(call, cs, decision) {
       return decision === "approve" && !cs.strongCheck;
     },
-    // A freeze needs a real justification.
+    // A lock needs a real justification in the report.
     freezeNeedsReason(call, cs, decision) {
       return decision === "freeze" && (!cs.freezeReason || cs.freezeReason === "precaution");
     }
@@ -1230,6 +1374,9 @@
   function eventNote(r) {
     const notes = [];
     r.events.forEach((e) => {
+      const ev = (r.call.events || []).find((x) => x.id === e.event);
+      const def = ev && (e.choice === "timeout" ? ev.timeout : (ev.choices || []).find((c) => c.id === e.choice));
+      if (def && def.note) notes.push(def.note);
       if (e.event === "bribe" && e.choice === "accept") {
         notes.push(r.decision === "approve"
           ? "You took a bribe and approved the fraud. The $500 never arrived. The call recording did — straight to Compliance."
@@ -1284,12 +1431,16 @@
         '<span class="grade ' + r.grade + '">' + r.grade.toUpperCase() + "</span></div>";
       html += '<div class="truth"><strong>Truth:</strong> ' + esc(DATA.text.truthLabels[c.truth.kind]) + ". " + esc(c.truth.summary) + "</div>";
       html += '<div class="truth"><strong>Your decision:</strong> ' + esc(DECISION_LABELS[r.decision]) + (reason ? " (" + esc(reason.label) + ")" : "") +
-        ". <strong>Best:</strong> " + esc((c._defensible || []).map((d) => DECISION_LABELS[d]).join(" / ")) + "</div>";
+        ". <strong>Best:</strong> " + esc((c._defensible || []).map((d) => DECISION_LABELS[d] + (d === "freeze" && c._bestReason ? " (" + reasonLabel(c._bestReason) + ")" : "")).join(" / ")) + "</div>";
       html += '<div class="truth"><strong>Key evidence</strong> <span class="muted">(✓ = you uncovered it)</span></div><ul>' +
         c.clues.map((cl) => '<li class="' + (clueSeen(cl, r) ? "seen" : "missed") + '">' + esc(cl.text) + "</li>").join("") + "</ul>";
+      const total = (c.contradictions || []).length;
+      if (total) html += '<div class="truth"><strong>Lies caught:</strong> ' + r.found.length + " of " + total +
+        ((c.contradictions || []).filter((x) => !r.found.includes(x.id)).map((x) => x.hint).filter(Boolean).length
+          ? ' <span class="muted">(missed: ' + esc((c.contradictions || []).filter((x) => !r.found.includes(x.id)).map((x) => x.hint).filter(Boolean).join("; ")) + ")</span>" : "") + "</div>";
       html += '<div class="truth muted">Why it was tricky: ' + esc(c.ambiguity) + "</div>";
       r.violations.forEach((v) => { html += '<div class="strike">' + icon("alert") + "<span>Strike — Rule " + esc(v.id.replace("R", "")) + ": " + esc(v.text) + "</span></div>"; });
-      r.notes.filter((n) => !n.startsWith("Freeze note")).forEach((n) => { html += '<div class="truth"><em>' + esc(n) + "</em></div>"; });
+      r.notes.filter((n) => !n.startsWith("Report note")).forEach((n) => { html += '<div class="truth"><em>' + esc(n) + "</em></div>"; });
       eventNote(r).forEach((n) => { html += '<div class="truth"><em>' + esc(n) + "</em></div>"; });
       html += "</div>";
     });
@@ -1340,6 +1491,8 @@
     document.querySelectorAll("#actions button").forEach((b) => {
       b.addEventListener("click", () => onAction(b.dataset.action));
     });
+    $("transcript").addEventListener("click", onTranscriptClick);
+    $("dossier").addEventListener("click", onDossierClick);
     document.addEventListener("keydown", (e) => {
       if (e.key === "`" || e.key === "F2") { e.preventDefault(); toggleDebug(); }
       if (e.key === "Escape") onEscape();
@@ -1446,6 +1599,7 @@
   }
   function onEscape() {
     if (loginOpen()) { if (!$("howto").hidden) toggleHowto(false); return; }
+    if (pick) { cancelPick(); return; }
     if (isMessengerOpen()) { setMessengerOpen(false); return; }
     if (document.body.classList.contains("manual-open")) { setManualOpen(false); return; }
     // Only dismissible dialogs (those with a Cancel button) close on Escape.
@@ -1466,7 +1620,17 @@
 
   // ---------- Data validation ----------
   // Checks that every call is complete and has at least one defensible correct decision.
-  const DECISIONS = ["approve", "deny", "escalate", "freeze"];
+  const DECISIONS = ["approve", "deny", "freeze"];
+  const CHALLENGE_FIELDS = ["name", "dob", "address", "country", "phone", "email", "accountCreated", "balance", "firstDeposit",
+    "withdrawals", "deposits", "devices", "lastLogin", "notes", "request", "log-time", "log-ip", "log-country", "log-device", "log-note"];
+  function reasonLabel(id) {
+    const r = DATA.freezeReasons.find((x) => x.id === id);
+    return r ? r.label : id;
+  }
+  // Lock reasons worth trying for a call: the valid ones, then any with a specific outcome.
+  function lockReasons(call) {
+    return (call.validFreezeReasons || []).concat(Object.keys(call.outcomes.freeze.byReason || {}));
+  }
   const FIXED_CLUE_SOURCES = ["opening", "dossier", "log", "callback", "email"];
 
   function validateDay(day) {
@@ -1486,8 +1650,14 @@
         if (!o || !o.text || !["correct", "acceptable", "wrong"].includes(o.grade)) P("bad outcome for " + d);
       });
 
-      // Flags the player can actually obtain through dialogue.
+      // Flags the player can actually obtain through dialogue and event choices.
       const reachable = new Set();
+      (call.events || []).forEach((ev) => (ev.choices || []).forEach((c) => { if (c.flag) reachable.add(c.flag); }));
+      (call.contradictions || []).forEach((c) => { if (c.flag) reachable.add(c.flag); });
+      (call.events || []).forEach((ev) => {
+        if (ev.type !== "timed") return;
+        if (!(ev.seconds > 0) || (ev.choices || []).length < 2 || !ev.timeout) P("timed event " + ev.id + " needs seconds, 2+ choices and a timeout");
+      });
       let grew = true;
       while (grew) {
         grew = false;
@@ -1500,13 +1670,18 @@
         if (!reachable.has(v.flag)) P("variant flag " + v.flag + " on " + d + " is unreachable");
       }));
 
-      // Best case: the player did every useful check and picked a valid freeze reason.
-      const best = { strongCheck: true, callbackResult: call.callback.result, freezeReason: (call.validFreezeReasons || [])[0] || "precaution", flags: {} };
+      // Best case: the player did every useful check and picked the best lock reason.
+      const best = { strongCheck: true, callbackResult: call.callback.result, freezeReason: null, flags: {} };
       reachable.forEach((f) => { best.flags[f] = true; });
+      call._bestReason = null;
       const defensible = DECISIONS.filter((d) => {
-        if (resolveOutcome(call, best, d).grade !== "correct") return false;
-        if (d === "freeze" && !(call.validFreezeReasons || []).length) return false;
-        return ruleViolations(call, best, d).length === 0;
+        if (d !== "freeze") return resolveOutcome(call, best, d).grade === "correct" && ruleViolations(call, best, d).length === 0;
+        const ok = lockReasons(call).find((r) => {
+          const cs = Object.assign({}, best, { freezeReason: r });
+          return resolveOutcome(call, cs, d).grade === "correct" && ruleViolations(call, cs, d).length === 0;
+        });
+        if (ok) call._bestReason = ok;
+        return !!ok;
       });
       if (!defensible.length) P("no decision is correct without breaking a rule of the day");
 
@@ -1515,8 +1690,8 @@
       if (legit && call.outcomes.approve.loss) P("legit caller but approving loses money");
       if (legit && call.outcomes.approve.grade === "wrong") P("legit caller but approving is graded wrong");
       if (!legit && call.outcomes.approve.grade !== "wrong") P("non-legit situation but approving is not graded wrong");
-      if (call.outcomes.freeze.grade !== "wrong" && !(call.validFreezeReasons || []).length) P("freeze is not wrong but no valid freeze reason is listed");
-      (call.validFreezeReasons || []).forEach((r) => { if (!reasonIds.includes(r) || r === "precaution") P("invalid freeze reason " + r); });
+      if (call.outcomes.freeze.grade !== "wrong" && !(call.validFreezeReasons || []).length) P("lock is not wrong but no valid lock reason is listed");
+      lockReasons(call).forEach((r) => { if (!reasonIds.includes(r) || r === "precaution") P("invalid lock reason " + r); });
 
       // Clues: at least two discriminating clues reachable with 3 questions.
       let fixed = 0;
@@ -1531,6 +1706,19 @@
       });
       if (fixed + Math.min(3, qClues.size) < 2) P("fewer than 2 discriminating clues reachable");
       if (!call.ambiguity) P("no ambiguity note");
+
+      // Contradictions: each must point at a real caller line and a real file entry.
+      if (call.truth.kind === "legit" && (call.contradictions || []).length) P("a genuine caller should not have contradictions");
+      (call.contradictions || []).forEach((c) => {
+        const [kind, a, b] = c.line.split(":");
+        let line = null;
+        if (kind === "answer") line = call.answers[a] && questionIds.includes(a) ? { who: "caller" } : null;
+        else if (kind === "opening") line = call.opening[Number(a)];
+        else if (kind === "dialogue") { const d = (call.dialogue || []).find((x) => x.id === a); line = d && d.lines[Number(b)]; }
+        if (!line || (line.who !== "caller" && line.who !== "other")) P("contradiction " + c.id + " points at no caller line (" + c.line + ")");
+        [].concat(c.field).forEach((f) => { if (!CHALLENGE_FIELDS.includes(f)) P("contradiction " + c.id + " uses unknown field " + f); });
+        if (!(c.reply || []).length) P("contradiction " + c.id + " has no reply");
+      });
       call._defensible = defensible;
     });
     return problems;
@@ -1557,7 +1745,8 @@
       return "<li>" + esc(line) + "</li>";
     }).join("") + "</ul></div>";
     html += "<div><b>Defensible:</b> " + esc((call._defensible || []).join(", ")) + "</div>";
-    html += "<div><b>Valid freeze reasons:</b> " + esc((call.validFreezeReasons || []).join(", ") || "none — do not freeze") + "</div>";
+    html += "<div><b>Valid lock reasons:</b> " + esc((call.validFreezeReasons || []).join(", ") || "none") +
+      (call.outcomes.freeze.byReason ? " · special: " + esc(Object.keys(call.outcomes.freeze.byReason).map((k) => k + " → " + call.outcomes.freeze.byReason[k].grade).join(", ")) : "") + "</div>";
     html += "<div><b>Callback:</b> " + esc(call.callback.result) + " · <b>Email:</b> " + esc(call.email.result) + "</div>";
     html += "<div><b>Clues:</b><ul>" + call.clues.map((c) => "<li>[" + esc(c.revealedBy) + "] " + esc(c.text) + "</li>").join("") + "</ul></div>";
     html += "<div><b>Ambiguity:</b> " + esc(call.ambiguity) + "</div>";
@@ -1573,6 +1762,8 @@
   // ---------- Public API (console + tests) ----------
   window.Verified = {
     state,
+    expireTimer() { if (timedExpire) timedExpire(); },
+    challenge,
     setFast() { state.lineDelay = 0; document.documentElement.classList.add("fx-off"); closeLogin(); },
     debug: toggleDebug,
     validate: () => validateDay(state.day),
