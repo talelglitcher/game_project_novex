@@ -1121,3 +1121,19 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
 }
 .fx-off #scene *, .fx-off #deskfront * { animation: none !important; }
 .fx-off .sc-boss { display: none; }
+
+/* ---------- 19. Timed replies ---------- */
+.timed-box { width: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.timed-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.timed-head .label { color: var(--warn); }
+.timed-secs { font: 700 var(--fs-lg) var(--mono); font-variant-numeric: tabular-nums; color: var(--warn); min-width: 2ch; text-align: right; }
+.timer { width: 100%; height: 6px; border-radius: 3px; background: var(--bg-4); overflow: hidden; }
+.timer i { display: block; height: 100%; background: var(--warn); transform-origin: left center; animation: timer-run linear forwards; }
+.timed-box.urgent .timer i { background: var(--bad); }
+.timed-box.urgent .timed-secs, .timed-box.urgent .timed-head .label { color: var(--bad); }
+.timed-box.urgent .timed-secs { animation: timer-blink .5s steps(1) infinite; }
+.chip.timed { border-color: var(--warn-line); }
+.chip.timed:hover { border-color: var(--warn); background: var(--warn-soft); }
+@keyframes timer-run { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes timer-blink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .timed-box.urgent .timed-secs { animation: none; } }

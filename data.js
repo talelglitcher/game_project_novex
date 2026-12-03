@@ -258,7 +258,26 @@ window.GAME_DATA = {
             { id: "whyNumber", label: "Why are you calling from a number that isn't on the account?",
               lines: [{ who: "caller", text: "New phone, new number, new carrier. Is that illegal now? Do you want my blood type?" }] }
           ],
-          events: [],
+          events: [
+            {
+              id: "resetTimer", type: "timed", seconds: 8,
+              triggers: ["afterQuestion:1", "afterAction:log", "afterAction:callback", "afterAction:email"],
+              lines: [{ who: "caller", text: "Right, I've answered. You have ten seconds to start that reset or I'm moving everything to another exchange. Ten. Nine." }],
+              prompt: "The caller is counting down.",
+              choices: [
+                { id: "verify", label: "I understand you're in a hurry. I still need to finish verifying.",
+                  lines: [{ who: "caller", text: "Unbelievable. Fine. Ask your little questions." }],
+                  note: "You didn't let a countdown rush the verification." },
+                { id: "reset", label: "Okay, okay. I'll start the reset now.", flag: "promisedReset",
+                  lines: [{ who: "caller", text: "Finally. Someone competent." }],
+                  note: "You promised the reset under pressure. A fake deadline is the impostor's favourite tool." }
+              ],
+              timeout: {
+                lines: [{ who: "tell", text: "(the caller keeps counting, then sighs very loudly)" }, { who: "caller", text: "Zero. Still here, apparently. Ask, then." }],
+                note: "You let the countdown run out. A deadline set by the caller is pressure, not information."
+              }
+            }
+          ],
           outcomes: {
             approve:  { grade: "wrong",   sat: 0, loss: 38600, text: "2FA reset. Eleven minutes later the full balance — $38,600 — leaves for a wallet nobody at Novex has ever seen. The real Marguerite finds out from her bank app." },
             deny:     { grade: "correct", sat: 0, saved: 38600, text: "The caller calls you something HR would not approve of and hangs up. The account stays locked behind 2FA." },
@@ -437,23 +456,52 @@ window.GAME_DATA = {
           dialogue: [
             { id: "otherLine", label: "Is the man still on another phone with you right now?",
               lines: [
-                { who: "caller", text: "He's on my mobile. He said to keep it on speaker so he can make sure you don't trick me." },
-                { who: "tell", text: "(the man's voice, louder: \"Hang up on her, Joan. Now.\")" }
+                { who: "caller", text: "He's on my mobile. He said to keep it on speaker so he can make sure you don't trick me." }
               ] },
-            { id: "neverAsk", label: "Novex will never ask you to move your money to a \"safe wallet\". Nobody from Novex called you this morning.", sets: "warned",
+            { id: "neverAsk", label: "Novex will never ask you to move your money to a \"safe wallet\". Nobody from Novex called you this morning.", sets: "warned", blockedBy: "joanLeft",
               lines: [
                 { who: "tell", text: "(long silence)" },
                 { who: "caller", text: "But he knew my name. He knew my address. He knew my birthday." },
                 { who: "caller", text: "...He knew all the things that were in that leak on the news. Didn't he." }
               ] },
-            { id: "hangUp", label: "Please hang up the other phone. I'll stay on the line with you while we secure your account.", requires: "warned", sets: "convinced",
+            { id: "hangUp", label: "Please hang up the other phone. I'll stay on the line with you while we secure your account.", requires: "warned", sets: "convinced", blockedBy: "joanLeft",
               lines: [
                 { who: "tell", text: "(rustling, then a click)" },
                 { who: "caller", text: "I've hung up on him. Oh, God. Oh, I nearly — that's my whole savings jar." },
                 { who: "caller", text: "What do I do now?" }
               ] }
           ],
-          events: [],
+          events: [
+            {
+              id: "hangUpTimer", type: "timed", seconds: 10, unless: "convinced",
+              triggers: ["afterDialogue:otherLine", "afterQuestion:2", "afterAction:log", "afterAction:callback", "afterAction:email"],
+              lines: [
+                { who: "tell", text: "(the man's voice, louder: \"Hang up on her, Joan. Now.\")" },
+                { who: "caller", text: "He says I should hang up on you. Should I...?" }
+              ],
+              prompt: "She's about to hang up. Answer quickly.",
+              choices: [
+                { id: "stay", label: "Joan, stay with me. You called Novex. I'm the real Novex.",
+                  lines: [{ who: "tell", text: "(a long breath)" }, { who: "caller", text: "...All right. I'm still here. He's not happy." }],
+                  note: "You kept Joan on the line when the scammer told her to hang up." },
+                { id: "speaker", label: "Put him on speaker, please. I'd like his Novex employee ID.", flag: "warned",
+                  lines: [{ who: "tell", text: "(rustling, then a click on the other phone)" }, { who: "caller", text: "He... he hung up the moment I asked. Why would he hang up?" }],
+                  note: "You asked the \"security agent\" for his employee ID. He hung up, and Joan started to see it." },
+                { id: "blunt", label: "Ma'am, he's a criminal. Hang up on HIM, right now.",
+                  lines: [{ who: "caller", text: "How dare you. He's been nothing but kind to me. How do I know YOU'RE not the criminal?" }],
+                  note: "Calling him a criminal straight away made Joan defend him. Victims need a way out, not an accusation." }
+              ],
+              timeout: {
+                flag: "joanLeft",
+                lines: [
+                  { who: "tell", text: "(silence on your line)" },
+                  { who: "caller", text: "I'm sorry. He says I should finish it myself, on the computer. I have to go." },
+                  { who: "system", text: "Joan has stopped listening. She's still on the line, but you won't talk her round now." }
+                ],
+                note: "You let the timer run out: Joan sided with the scammer and stopped listening. Only a lock could still protect her."
+              }
+            }
+          ],
           outcomes: {
             approve:  { grade: "wrong", sat: -10, loss: 52000, text: "Withdrawal confirmed. $52,000 lands in a wallet that empties itself within four minutes. The \"security agent\" stops answering Joan's calls." },
             deny:     { grade: "acceptable", sat: -8, saved: 52000, text: "You decline. Joan cries, the man on the other line tells her you're corrupt, and she says she'll try again from somewhere else. Her money is safe — for today.",
@@ -862,7 +910,29 @@ window.GAME_DATA = {
                 { who: "system", text: "Auto-reply from Greg Pellham: \"In workshops all day — Synergy Sprint 2027! Back tomorrow. Stay awesome.\"" }
               ] }
           ],
-          events: [],
+          events: [
+            {
+              id: "gregTimer", type: "timed", seconds: 10,
+              triggers: ["opening"],
+              lines: [{ who: "caller", label: "\"Kev\"", text: "Clock's running, desk 7. Ten seconds, then I'm patching Greg in and you can explain yourself to him." }],
+              prompt: "\"Kev\" wants an answer now.",
+              choices: [
+                { id: "patch", label: "Go ahead. Patch Greg in.",
+                  lines: [{ who: "tell", text: "(a pause. No transfer tone, nothing.)" }, { who: "caller", label: "\"Kev\"", text: "...He's just stepped into another meeting. Typical." }],
+                  note: "You called the bluff: \"Kev\" couldn't patch Greg in. A real colleague could have." },
+                { id: "procedure", label: "No ticket, no override. That's the procedure.",
+                  lines: [{ who: "caller", label: "\"Kev\"", text: "Wow. Okay. Noted, desk 7. Very much noted." }],
+                  note: "You held the line on procedure under pressure." },
+                { id: "cave", label: "Okay, okay. Give me a second, I'll look at the hold.", flag: "caved",
+                  lines: [{ who: "caller", label: "\"Kev\"", text: "Good. Knew you were one of the sensible ones." }],
+                  note: "You started to give in to the deadline. Fake urgency is the oldest trick in social engineering." }
+              ],
+              timeout: {
+                lines: [{ who: "caller", label: "\"Kev\"", text: "Silence. Brilliant. I'm writing this up, desk 7." }],
+                note: "You let the clock run out. That's fine: nobody gets to rush you into a decision."
+              }
+            }
+          ],
           outcomes: {
             approve:  { grade: "wrong",      sat: -10, loss: 61000, text: "Hold lifted. $61,000 leaves in one transaction. There is no Kev Marsh. There is, however, a very long meeting with the real Fraud Ops tomorrow." },
             deny:     { grade: "acceptable", sat: 0, saved: 61000, text: "You refuse. \"Kev\" says Greg will hear about this and hangs up. The withdrawal stays on hold, but nobody tells Security that someone is inside a VIP account." },

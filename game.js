@@ -432,7 +432,8 @@
   function availableDialogue() {
     if (!state.call || !state.cs) return [];
     return (state.call.dialogue || []).filter((d) =>
-      !state.cs.usedDialogue.includes(d.id) && (!d.requires || state.cs.flags[d.requires]));
+      !state.cs.usedDialogue.includes(d.id) && (!d.requires || state.cs.flags[d.requires]) &&
+      !(d.blockedBy && state.cs.flags[d.blockedBy]));
   }
   function renderReplies() {
     const box = $("replies");
@@ -455,7 +456,7 @@
     document.querySelectorAll("#actions button").forEach((b) => {
       b.disabled = !active || !actionAllowed(b.dataset.action);
     });
-    document.querySelectorAll("#replies .chip").forEach((b) => { b.disabled = !active; });
+    document.querySelectorAll("#replies .chip:not(.timed)").forEach((b) => { b.disabled = !active; });
   }
   function actionAllowed(action) {
     const cs = state.cs;
@@ -990,14 +991,72 @@
     const cs = state.cs;
     for (const ev of state.call.events || []) {
       if (cs.firedEvents.includes(ev.id) || !ev.triggers.includes(trigger)) continue;
+      if (ev.unless && cs.flags[ev.unless]) continue;
       cs.firedEvents.push(ev.id);
       if (ev.lines) await playLines(ev.lines);
-      const choice = await showEventChoice(ev);
+      const choice = ev.type === "timed" ? await showTimedChoice(ev) : await showEventChoice(ev);
       cs.notes.push({ event: ev.id, choice: choice.id });
       if (choice.flag) { cs.flags[choice.flag] = true; state.dayFlags[choice.flag] = true; }
       if (choice.lines) await playLines(choice.lines);
     }
     return true;
+  }
+
+  // ---------- Timed replies ----------
+  // A few tense moments must be answered before a countdown runs out.
+  // The countdown is switched off under prefers-reduced-motion.
+  let timedExpire = null;
+  function showTimedChoice(ev) {
+    return new Promise((resolve) => {
+      const box = $("replies");
+      const untimed = FX.reduced();
+      const secs = ev.seconds || 10;
+      state.busy = true;
+      updateActionButtons();
+      box.innerHTML = "";
+      const wrap = el("div", "timed-box" + (untimed ? " untimed" : ""),
+        '<div class="timed-head"><span class="label">' + esc(ev.prompt || "Answer now") + "</span>" +
+        (untimed ? "" : '<b class="timed-secs" aria-hidden="true">' + secs + "</b>") + "</div>" +
+        (untimed ? "" : '<div class="timer" aria-hidden="true"><i style="animation-duration:' + secs + 's"></i></div>'));
+      box.appendChild(wrap);
+      let done = false;
+      let tick = null;
+      let timer = null;
+      const finish = (choice) => {
+        if (done) return;
+        done = true;
+        clearInterval(tick);
+        clearTimeout(timer);
+        timedExpire = null;
+        box.innerHTML = "";
+        state.busy = false;
+        resolve(choice);
+      };
+      ev.choices.forEach((c, i) => {
+        const b = el("button", "chip timed", esc(c.label));
+        b.style.setProperty("--i", i);
+        b.dataset.timed = c.id;
+        b.onclick = () => {
+          advanceClock(DATA.timeCosts.reply);
+          finish(Object.assign({}, c, { lines: [{ who: "agent", text: c.label }].concat(c.lines || []) }));
+        };
+        wrap.appendChild(b);
+      });
+      const expire = () => finish(Object.assign({ id: "timeout" }, ev.timeout || {}));
+      timedExpire = expire;
+      if (!untimed) {
+        let left = secs;
+        tick = setInterval(() => {
+          left -= 1;
+          const n = wrap.querySelector(".timed-secs");
+          if (n) n.textContent = Math.max(0, left);
+          if (left <= 3) wrap.classList.add("urgent");
+        }, 1000);
+        timer = setTimeout(expire, secs * 1000);
+      }
+      const first = wrap.querySelector("button");
+      if (first) first.focus({ preventScroll: true });
+    });
   }
 
   function showEventChoice(ev) {
@@ -1230,6 +1289,9 @@
   function eventNote(r) {
     const notes = [];
     r.events.forEach((e) => {
+      const ev = (r.call.events || []).find((x) => x.id === e.event);
+      const def = ev && (e.choice === "timeout" ? ev.timeout : (ev.choices || []).find((c) => c.id === e.choice));
+      if (def && def.note) notes.push(def.note);
       if (e.event === "bribe" && e.choice === "accept") {
         notes.push(r.decision === "approve"
           ? "You took a bribe and approved the fraud. The $500 never arrived. The call recording did — straight to Compliance."
@@ -1494,8 +1556,13 @@
         if (!o || !o.text || !["correct", "acceptable", "wrong"].includes(o.grade)) P("bad outcome for " + d);
       });
 
-      // Flags the player can actually obtain through dialogue.
+      // Flags the player can actually obtain through dialogue and event choices.
       const reachable = new Set();
+      (call.events || []).forEach((ev) => (ev.choices || []).forEach((c) => { if (c.flag) reachable.add(c.flag); }));
+      (call.events || []).forEach((ev) => {
+        if (ev.type !== "timed") return;
+        if (!(ev.seconds > 0) || (ev.choices || []).length < 2 || !ev.timeout) P("timed event " + ev.id + " needs seconds, 2+ choices and a timeout");
+      });
       let grew = true;
       while (grew) {
         grew = false;
@@ -1587,6 +1654,7 @@
   // ---------- Public API (console + tests) ----------
   window.Verified = {
     state,
+    expireTimer() { if (timedExpire) timedExpire(); },
     setFast() { state.lineDelay = 0; document.documentElement.classList.add("fx-off"); closeLogin(); },
     debug: toggleDebug,
     validate: () => validateDay(state.day),
