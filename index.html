@@ -155,12 +155,16 @@
 
       <!-- Sign-in screen shown before the shift (presentation only) -->
       <section id="login" aria-labelledby="login-title">
+        <div class="login-bg" aria-hidden="true"><i class="sw1"></i><i class="sw2"></i></div>
         <div class="login-brand">
           <div class="login-logo">
             <span class="brand-mark" aria-hidden="true">N</span>
             <span class="login-company">NOVEX</span>
           </div>
-          <h1 class="login-word" id="login-title"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Know Your Caller</h1>
+          <div class="login-hero">
+            <span class="login-emblem" aria-hidden="true"><svg class="ic"><use href="#i-shield"/></svg></span>
+            <h1 class="login-word" id="login-title">Know Your Caller</h1>
+          </div>
           <p class="login-tagline">Identity verification desk — internal tool</p>
           <ul class="login-facts" aria-label="Today">
             <li><span>Desk</span><b>7</b></li>
@@ -172,8 +176,11 @@
 
         <div class="login-card">
           <div class="login-form" id="login-form">
-            <div class="eyebrow">Novex internal systems</div>
-            <h2>Sign in to the verification desk</h2>
+            <div class="login-user">
+              <span class="login-avatar" aria-hidden="true">A7</span>
+              <div><div class="eyebrow">Novex internal systems</div>
+              <h2>Sign in to the verification desk</h2></div>
+            </div>
             <label class="login-field"><span>Agent ID</span><input type="text" value="AGT-0007" readonly></label>
             <label class="login-field"><span>Password</span><input type="password" value="correcthorse" readonly></label>
             <p class="login-hint"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Your password expires in 2 days. It was set 88 days ago.</p>
