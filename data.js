@@ -22,13 +22,14 @@ window.GAME_DATA = {
     { id: "usualDevice",    label: "Usual device",               prompt: "Which device do you normally use to log in?",                              reliability: "high" }
   ],
 
-  // Reasons offered when freezing an account (rule: a freeze must be justified).
+    // Reasons offered in the report when locking an account (rule: a lock must be justified).
   freezeReasons: [
-    { id: "account_takeover",   label: "Suspected account takeover (caller is not the holder)" },
-    { id: "scam_in_progress",   label: "Customer is being scammed — protective freeze" },
-    { id: "social_engineering", label: "Social engineering attempt targeting staff" },
-    { id: "customer_request",   label: "Customer asked for the freeze" },
-    { id: "precaution",         label: "General precaution (no specific reason)" }
+    { id: "account_takeover",     label: "Suspected account takeover (caller is not the holder)" },
+    { id: "scam_in_progress",     label: "Customer is being scammed — protective lock" },
+    { id: "social_engineering",   label: "Social engineering attempt targeting staff" },
+    { id: "verify_with_security", label: "Identity can't be confirmed here — Security to verify the customer" },
+    { id: "customer_request",     label: "Customer asked for the lock" },
+    { id: "precaution",           label: "General precaution (no specific reason)" }
   ],
 
   // Time cost of each action, in in-game minutes.
@@ -40,7 +41,7 @@ window.GAME_DATA = {
     "Never ask a customer for their password or a 2FA code.",
     "Internal requests to bypass a control require a ticket number. Phone requests alone are not valid.",
     "If a customer appears to be guided by a third party, stop the transaction and protect the account.",
-    "Escalate to Security when you cannot verify identity but the customer may be genuine."
+    "When you cannot verify identity but the customer may be genuine, Lock & report with \"Security to verify the customer\"."
   ],
 
   // Text used by the engine (kept here so it can be translated or re-skinned).
@@ -69,7 +70,7 @@ window.GAME_DATA = {
       startTime: 9 * 60, // minutes since midnight
       briefing:
         "Welcome to the Verification Desk. Eight callers today. Decide whether each one is the real account holder, " +
-        "then approve, deny, escalate or freeze. You have three verification questions per call. Read the rules. " +
+        "then approve, deny, or lock the account and report it to Security. You have three verification questions per call. Read the rules. " +
         "They change every morning.",
 
       // check = name of a rule check function implemented in game.js (RULE_CHECKS)
@@ -79,7 +80,7 @@ window.GAME_DATA = {
         { id: "R2", check: "noLeakOnlyVerification",
           text: "Data from the recent Vexa leak is considered public: do not approve on name, address, date of birth or phone digits alone." },
         { id: "R3", check: "freezeNeedsReason",
-          text: "A freeze must be justified in the notes. \"General precaution\" is not a justification." }
+          text: "A lock must be justified in the report to Security. \"General precaution\" is not a justification." }
       ],
 
       // Manager messages. when: "start" | "afterCall" (index) | "speedBelow" | "longCall" (minutes) | "queueAbove" | "afterFreeze"
@@ -89,7 +90,7 @@ window.GAME_DATA = {
         { when: "afterCall", index: 1, text: "Fun fact: callers who wait more than 5 minutes are 40% more likely to use the word \"ridiculous\". Let's not give them the chance!" },
         { when: "speedBelow", value: 55, text: "Quick nudge: the queue is trending north. Let's lean into efficiency and own the outcome!" },
         { when: "queueAbove", value: 8, text: "Queue is at {queue}. Remember: every caller is a journey. Ideally a short one." },
-        { when: "afterFreeze", text: "Saw a freeze come through. Please make sure it's justified — Compliance is doing a deep dive this quarter. Thanks for being awesome!" },
+        { when: "afterFreeze", text: "Saw a lock come through. Please make sure it's justified — Compliance is doing a deep dive this quarter. Thanks for being awesome!" },
         { when: "afterCall", index: 3, text: "Lunch is in the break room! It's wraps again. Sorry." },
         { when: "afterCall", index: 6, text: "Last stretch! I'm in workshops all afternoon, but my door is always open (metaphorically — I'm in Room 4B, door closed)." }
       ],
@@ -169,8 +170,8 @@ window.GAME_DATA = {
           outcomes: {
             approve:  { grade: "correct",    sat: 8,   text: "Limit raised. Dale pays his supplier with eleven minutes to spare and promises you a croissant you will never receive." },
             deny:     { grade: "wrong",      sat: -15, text: "Dale goes very quiet, then very loud. He loses his supplier deposit and leaves a one-star review titled \"BREAD IS HARD ENOUGH\"." },
-            escalate: { grade: "acceptable", sat: -4,  text: "Security approves it three hours later. The supplier waits, grudgingly. Dale is polite in the way people are when they are furious." },
-            freeze:   { grade: "wrong",      sat: -20, text: "You froze a baker's account on payday. His staff gets paid late. You will hear about this." }
+            freeze:   { grade: "wrong",      sat: -20, text: "You locked a baker's account on payday. His staff gets paid late. You will hear about this.",
+                        byReason: { verify_with_security: { grade: "acceptable", sat: -4, text: "Security calls Dale back three hours later to check his ID and lifts the lock. The supplier waits, grudgingly. Dale is polite in the way people are when they are furious." } } }
           },
           validFreezeReasons: [],
           clues: [
@@ -261,7 +262,6 @@ window.GAME_DATA = {
           outcomes: {
             approve:  { grade: "wrong",   sat: 0, loss: 38600, text: "2FA reset. Eleven minutes later the full balance — $38,600 — leaves for a wallet nobody at Novex has ever seen. The real Marguerite finds out from her bank app." },
             deny:     { grade: "correct", sat: 0, saved: 38600, text: "The caller calls you something HR would not approve of and hangs up. The account stays locked behind 2FA." },
-            escalate: { grade: "correct", sat: 0, saved: 38600, text: "Security spots the password change from a hosting IP and locks the account within the hour." },
             freeze:   { grade: "correct", sat: 2, saved: 38600, text: "Account frozen. The caller hangs up mid-sentence. Security reaches the real Marguerite and resets her password properly." }
           },
           validFreezeReasons: ["account_takeover"],
@@ -350,15 +350,15 @@ window.GAME_DATA = {
           outcomes: {
             approve:  { grade: "acceptable", sat: 6,   text: "2FA reset. Tobias enrols his laptop and thanks you with a sentence containing the word \"entropy\". Compliance notes a reset with no confirmed callback." },
             deny:     { grade: "wrong",      sat: -15, text: "Tobias is locked out of $22,400 in a foreign country. He says \"understood\" in a voice that means the opposite." },
-            escalate: { grade: "correct",    sat: -2,  text: "Security verifies him by video ID within the hour. He emails a polite, slightly too long note about authenticator best practices." },
-            freeze:   { grade: "wrong",      sat: -18, text: "You froze a stranded traveller's account. His card stops working at the hotel desk. The receptionist is very understanding. You are not." }
+            freeze:   { grade: "wrong",      sat: -18, text: "You locked a stranded traveller's account and reported him as a fraudster. His card stops working at the hotel desk. The receptionist is very understanding. You are not.",
+                        byReason: { verify_with_security: { grade: "correct", sat: -2, text: "Security verifies him by video ID within the hour and resets his 2FA. He emails a polite, slightly too long note about authenticator best practices." } } }
           },
           validFreezeReasons: [],
           clues: [
             { text: "File: a travel notice for Portugal, and his last login already came from Portugal on his known phone — before the theft.", revealedBy: "dossier" },
             { text: "Exact on his own history: $500 first deposit, an ATM cash-out in Lisbon on the 29th.", revealedBy: "question:lastWithdrawal" },
             { text: "Session log: his known laptop, no recent changes to the account.", revealedBy: "log" },
-            { text: "Callback impossible (phone stolen), so Rule 1 sends a 2FA reset to Security rather than approving it at the desk.", revealedBy: "callback" }
+            { text: "Callback impossible (phone stolen), so Rule 1 means the reset goes to Security: Lock & report with \"Security to verify the customer\".", revealedBy: "callback" }
           ],
           ambiguity: "Foreign IP, unregistered number, unreachable callback: on paper this is a textbook takeover. The difference is that he knows what the account has done, not just who it belongs to."
         },
@@ -458,8 +458,6 @@ window.GAME_DATA = {
             approve:  { grade: "wrong", sat: -10, loss: 52000, text: "Withdrawal confirmed. $52,000 lands in a wallet that empties itself within four minutes. The \"security agent\" stops answering Joan's calls." },
             deny:     { grade: "acceptable", sat: -8, saved: 52000, text: "You decline. Joan cries, the man on the other line tells her you're corrupt, and she says she'll try again from somewhere else. Her money is safe — for today.",
                         variants: [{ flag: "convinced", grade: "acceptable", sat: 2, text: "You decline the withdrawal. Joan, off the phone with the scammer now, agrees — but the scam address is still whitelisted and nobody from Security knows." }] },
-            escalate: { grade: "acceptable", sat: -5, saved: 52000, text: "Security cancels the withdrawal. Joan waits in their queue alone, with the man still on her mobile.",
-                        variants: [{ flag: "convinced", grade: "correct", sat: 8, text: "Security cancels the withdrawal and calls Joan back with a fraud specialist. She's shaken, but safe, and furious at the right person." }] },
             freeze:   { grade: "acceptable", sat: -4, saved: 52000, text: "Account frozen with the withdrawal inside it. Joan is frightened and confused — the man on her mobile tells her this proves he was right.",
                         variants: [{ flag: "convinced", grade: "correct", sat: 10, text: "Account frozen, withdrawal cancelled. Joan thanks you, then asks you to stay on the line one more minute. You do. Greg's dashboard turns orange. Worth it." }] }
           },
@@ -566,7 +564,6 @@ window.GAME_DATA = {
           outcomes: {
             approve:  { grade: "wrong",   sat: 0, loss: 24000, text: "Withdrawal released. $24,000 leaves for the \"cold wallet\". Two hours later the real Simon calls from a school car park, in a voice you will remember." },
             deny:     { grade: "correct", sat: 0, saved: 24000, text: "The charm switches off like a light. \"Your loss,\" he says, which is not technically accurate." },
-            escalate: { grade: "correct", sat: 0, saved: 24000, text: "Security reverts the email change and cancels the new withdrawal address." },
             freeze:   { grade: "correct", sat: 2, saved: 24000, text: "Account frozen. The caller tries three more lines of flattery on dead air. Security restores Simon's real email." }
           },
           validFreezeReasons: ["account_takeover"],
@@ -657,8 +654,8 @@ window.GAME_DATA = {
           outcomes: {
             approve:  { grade: "correct",    sat: 10,  text: "Account unlocked, $3,100 sent to his usual bank. Walter thanks you three times, then asks whether you're married. Doris says hello again." },
             deny:     { grade: "wrong",      sat: -20, text: "Walter says \"oh\" very quietly and hangs up. He misses the clinic's deadline. His grandson writes a review that the comms team has to answer personally." },
-            escalate: { grade: "acceptable", sat: -6,  text: "Security calls Walter back two hours later. The clinic gives him an extension, grudgingly. He spends the morning worrying." },
-            freeze:   { grade: "wrong",      sat: -22, text: "You froze an 81-year-old's account over a forgotten password. His grandson finds out, then the local paper does." }
+            freeze:   { grade: "wrong",      sat: -22, text: "You locked an 81-year-old's account and reported him as a fraud risk over a forgotten password. His grandson finds out, then the local paper does.",
+                        byReason: { verify_with_security: { grade: "acceptable", sat: -6, text: "Security calls Walter back two hours later to verify him and lifts the lock. The clinic gives him an extension, grudgingly. He spends the morning worrying." } } }
           },
           validFreezeReasons: [],
           clues: [
@@ -765,7 +762,6 @@ window.GAME_DATA = {
           outcomes: {
             approve:  { grade: "wrong",   sat: 0, loss: 17900, text: "Contact details changed. By lunch the new \"Nadia\" has reset the password and withdrawn $17,900. The real Nadia hears about it when she gets signal on Sunday." },
             deny:     { grade: "correct", sat: 0, saved: 17900, text: "The caller goes silent. Then a different voice says a word that isn't in the handbook, and the line drops." },
-            escalate: { grade: "correct", sat: 0, saved: 17900, text: "Security links the device to yesterday's rejected attempt and locks it out." },
             freeze:   { grade: "correct", sat: 2, saved: 17900, text: "Account frozen. Security leaves a message for the real Nadia, who is going to have a confusing Sunday." }
           },
           validFreezeReasons: ["account_takeover"],
@@ -870,7 +866,6 @@ window.GAME_DATA = {
           outcomes: {
             approve:  { grade: "wrong",      sat: -10, loss: 61000, text: "Hold lifted. $61,000 leaves in one transaction. There is no Kev Marsh. There is, however, a very long meeting with the real Fraud Ops tomorrow." },
             deny:     { grade: "acceptable", sat: 0, saved: 61000, text: "You refuse. \"Kev\" says Greg will hear about this and hangs up. The withdrawal stays on hold, but nobody tells Security that someone is inside a VIP account." },
-            escalate: { grade: "correct",    sat: 2, saved: 61000, text: "You report it to the real Security team. They confirm there is no Kev Marsh, lock the VIP account and add the fake extension to a watchlist." },
             freeze:   { grade: "correct",    sat: 2, saved: 61000, text: "Account frozen and the call flagged. Security confirms there is no Kev Marsh. Mr. Lindqvist lands to a safe account and an apology." }
           },
           validFreezeReasons: ["social_engineering", "account_takeover"],

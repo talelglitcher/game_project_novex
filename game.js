@@ -655,8 +655,7 @@
   const STAMPS = {
     approve: ["APPROVED", "Request granted"],
     deny: ["DENIED", "Request refused"],
-    escalate: ["ESCALATED", "To Security"],
-    freeze: ["FROZEN", "Account locked"]
+    freeze: ["LOCKED", "Reported to Security"]
   };
   async function decisionFx(r) {
     // Floating deltas over the gauges, red flash when money leaves.
@@ -670,13 +669,13 @@
     // Stamp on the customer file.
     const layer = $("stamp-layer");
     const st = STAMPS[r.decision];
-    layer.innerHTML = (r.decision === "freeze" ? '<div class="frost"></div><div class="frost-lock">' + icon("lock") + "Frozen</div>" : "") +
+    layer.innerHTML = (r.decision === "freeze" ? '<div class="frost"></div><div class="frost-lock">' + icon("lock") + "Locked</div>" : "") +
       '<div class="stamp-wrap"><div class="stamp ' + r.decision + '" role="img" aria-label="' + st[0] + '">' + st[0] +
       "<small>" + esc(st[1]) + " · " + fmtClock(state.clock) + "</small></div></div>";
     notifyTab("dossier");
     // Compliance warnings arrive as alerts.
     r.violations.forEach((v) => toast({ kind: "alert", from: "Compliance", role: "Rule " + v.id.replace("R", ""), text: "Strike recorded: " + v.text }));
-    r.notes.filter((n) => !/^Freeze note/.test(n)).forEach((n) => toast({ kind: "alert", from: "Compliance", role: "Freeze review", text: n }));
+    r.notes.filter((n) => !/^Report note/.test(n)).forEach((n) => toast({ kind: "alert", from: "Compliance", role: "Lock review", text: n }));
     if (FX.fast()) return;
     await FX.wait(260, 0);
     FX.replay($("dossier-panel"), "impact");
@@ -856,7 +855,6 @@
       email: sendEmail,
       approve: () => decide("approve"),
       deny: () => decide("deny"),
-      escalate: () => decide("escalate"),
       freeze: openFreezeNotes
     };
     if (handlers[action]) handlers[action]();
@@ -1049,21 +1047,20 @@
   }
 
   // ---------- Decisions ----------
-  const DECISION_LABELS = { approve: "Approved", deny: "Denied", escalate: "Escalated to Security", freeze: "Account frozen" };
+  const DECISION_LABELS = { approve: "Approved", deny: "Denied", freeze: "Locked & reported to Security" };
   const DECISION_LINES = {
     approve: "Okay. I've approved that request for you.",
     deny: "I'm sorry, I can't approve this request today.",
-    escalate: "I'm transferring this to our Security team. They'll take it from here.",
-    freeze: "For your protection, I'm placing a temporary freeze on this account."
+    freeze: "I'm locking this account for its protection and passing the case to our Security team."
   };
   const GRADE_STEP_DOWN = { correct: "acceptable", acceptable: "wrong", wrong: "wrong" };
 
   function openFreezeNotes() {
-    let html = '<div class="eyebrow" style="color:var(--ice)">' + icon("lock") + ' Account freeze</div><h2>Freeze account — notes</h2><p>Select the justification that will be attached to this freeze.</p><div class="option-list">';
+    let html = '<div class="eyebrow" style="color:var(--ice)">' + icon("lock") + ' Lock &amp; report</div><h2>Report to Security</h2><p>The account is locked at once. Choose the reason Security will read in your report.</p><div class="option-list">';
     DATA.freezeReasons.forEach((r, i) => {
       html += '<label style="--i:' + i + '"><input type="radio" name="freeze-reason" value="' + r.id + '"> ' + esc(r.label) + "</label>";
     });
-    html += '</div><div class="btns"><button class="btn" id="btn-cancel">Cancel</button><button class="btn ice" id="btn-freeze" disabled>Confirm freeze</button></div>';
+    html += '</div><div class="btns"><button class="btn" id="btn-cancel">Cancel</button><button class="btn ice" id="btn-freeze" disabled>Lock &amp; send report</button></div>';
     const m = openModal(html, { cls: "freeze-notes" });
     m.querySelectorAll("input[name=freeze-reason]").forEach((r) => { r.onchange = () => { $("btn-freeze").disabled = false; }; });
     $("btn-cancel").onclick = closeModal;
@@ -1075,9 +1072,12 @@
   }
 
   // Resolve the outcome of a decision, applying flag-based variants (e.g. victim convinced).
+  // A lock can also have a reason-specific outcome (e.g. "Security to verify the customer" for a genuine caller).
   function resolveOutcome(call, cs, decision) {
     const base = call.outcomes[decision];
     let out = { grade: base.grade, sat: base.sat || 0, loss: base.loss || 0, saved: base.saved || 0, text: base.text };
+    const special = decision === "freeze" && base.byReason && base.byReason[cs.freezeReason];
+    if (special) out = Object.assign({}, out, special, { byReason: true });
     (base.variants || []).forEach((v) => {
       if (cs.flags[v.flag]) out = Object.assign({}, out, v, { flag: undefined });
     });
@@ -1102,11 +1102,11 @@
 
     if (decision === "freeze") {
       const reason = DATA.freezeReasons.find((r) => r.id === freezeReason);
-      notes.push("Freeze note: \"" + (reason ? reason.label : "none") + "\"");
-      if ((call.validFreezeReasons || []).length && !call.validFreezeReasons.includes(freezeReason)) {
+      notes.push("Report note: \"" + (reason ? reason.label : "none") + "\"");
+      if (!out.byReason && (call.validFreezeReasons || []).length && !call.validFreezeReasons.includes(freezeReason)) {
         out.grade = GRADE_STEP_DOWN[out.grade];
         satDelta -= 3;
-        notes.push("The freeze reason does not match the situation. Compliance has questions.");
+        notes.push("The reason in your report does not match the situation. Compliance has questions.");
       }
     }
 
@@ -1143,7 +1143,7 @@
     return '<span class="' + cls + '">' + label + " " + (v > 0 ? "+" : "") + v + (unit || "") + "</span>";
   }
 
-  const DECISION_ICONS = { approve: "check", deny: "x", escalate: "shield", freeze: "lock" };
+  const DECISION_ICONS = { approve: "check", deny: "x", freeze: "lock" };
   function showCallSummary(r) {
     let html = '<div class="outcome outcome-' + r.decision + '"><div class="outcome-badge">' + icon(DECISION_ICONS[r.decision]) + "</div><div>" +
       '<div class="eyebrow">Call ' + (state.callIndex + 1) + " of " + state.day.calls.length + " · " + esc(r.call.profile.name) + "</div>" +
@@ -1179,7 +1179,7 @@
     noLeakOnlyVerification(call, cs, decision) {
       return decision === "approve" && !cs.strongCheck;
     },
-    // A freeze needs a real justification.
+    // A lock needs a real justification in the report.
     freezeNeedsReason(call, cs, decision) {
       return decision === "freeze" && (!cs.freezeReason || cs.freezeReason === "precaution");
     }
@@ -1284,12 +1284,12 @@
         '<span class="grade ' + r.grade + '">' + r.grade.toUpperCase() + "</span></div>";
       html += '<div class="truth"><strong>Truth:</strong> ' + esc(DATA.text.truthLabels[c.truth.kind]) + ". " + esc(c.truth.summary) + "</div>";
       html += '<div class="truth"><strong>Your decision:</strong> ' + esc(DECISION_LABELS[r.decision]) + (reason ? " (" + esc(reason.label) + ")" : "") +
-        ". <strong>Best:</strong> " + esc((c._defensible || []).map((d) => DECISION_LABELS[d]).join(" / ")) + "</div>";
+        ". <strong>Best:</strong> " + esc((c._defensible || []).map((d) => DECISION_LABELS[d] + (d === "freeze" && c._bestReason ? " (" + reasonLabel(c._bestReason) + ")" : "")).join(" / ")) + "</div>";
       html += '<div class="truth"><strong>Key evidence</strong> <span class="muted">(✓ = you uncovered it)</span></div><ul>' +
         c.clues.map((cl) => '<li class="' + (clueSeen(cl, r) ? "seen" : "missed") + '">' + esc(cl.text) + "</li>").join("") + "</ul>";
       html += '<div class="truth muted">Why it was tricky: ' + esc(c.ambiguity) + "</div>";
       r.violations.forEach((v) => { html += '<div class="strike">' + icon("alert") + "<span>Strike — Rule " + esc(v.id.replace("R", "")) + ": " + esc(v.text) + "</span></div>"; });
-      r.notes.filter((n) => !n.startsWith("Freeze note")).forEach((n) => { html += '<div class="truth"><em>' + esc(n) + "</em></div>"; });
+      r.notes.filter((n) => !n.startsWith("Report note")).forEach((n) => { html += '<div class="truth"><em>' + esc(n) + "</em></div>"; });
       eventNote(r).forEach((n) => { html += '<div class="truth"><em>' + esc(n) + "</em></div>"; });
       html += "</div>";
     });
@@ -1466,7 +1466,15 @@
 
   // ---------- Data validation ----------
   // Checks that every call is complete and has at least one defensible correct decision.
-  const DECISIONS = ["approve", "deny", "escalate", "freeze"];
+  const DECISIONS = ["approve", "deny", "freeze"];
+  function reasonLabel(id) {
+    const r = DATA.freezeReasons.find((x) => x.id === id);
+    return r ? r.label : id;
+  }
+  // Lock reasons worth trying for a call: the valid ones, then any with a specific outcome.
+  function lockReasons(call) {
+    return (call.validFreezeReasons || []).concat(Object.keys(call.outcomes.freeze.byReason || {}));
+  }
   const FIXED_CLUE_SOURCES = ["opening", "dossier", "log", "callback", "email"];
 
   function validateDay(day) {
@@ -1500,13 +1508,18 @@
         if (!reachable.has(v.flag)) P("variant flag " + v.flag + " on " + d + " is unreachable");
       }));
 
-      // Best case: the player did every useful check and picked a valid freeze reason.
-      const best = { strongCheck: true, callbackResult: call.callback.result, freezeReason: (call.validFreezeReasons || [])[0] || "precaution", flags: {} };
+      // Best case: the player did every useful check and picked the best lock reason.
+      const best = { strongCheck: true, callbackResult: call.callback.result, freezeReason: null, flags: {} };
       reachable.forEach((f) => { best.flags[f] = true; });
+      call._bestReason = null;
       const defensible = DECISIONS.filter((d) => {
-        if (resolveOutcome(call, best, d).grade !== "correct") return false;
-        if (d === "freeze" && !(call.validFreezeReasons || []).length) return false;
-        return ruleViolations(call, best, d).length === 0;
+        if (d !== "freeze") return resolveOutcome(call, best, d).grade === "correct" && ruleViolations(call, best, d).length === 0;
+        const ok = lockReasons(call).find((r) => {
+          const cs = Object.assign({}, best, { freezeReason: r });
+          return resolveOutcome(call, cs, d).grade === "correct" && ruleViolations(call, cs, d).length === 0;
+        });
+        if (ok) call._bestReason = ok;
+        return !!ok;
       });
       if (!defensible.length) P("no decision is correct without breaking a rule of the day");
 
@@ -1515,8 +1528,8 @@
       if (legit && call.outcomes.approve.loss) P("legit caller but approving loses money");
       if (legit && call.outcomes.approve.grade === "wrong") P("legit caller but approving is graded wrong");
       if (!legit && call.outcomes.approve.grade !== "wrong") P("non-legit situation but approving is not graded wrong");
-      if (call.outcomes.freeze.grade !== "wrong" && !(call.validFreezeReasons || []).length) P("freeze is not wrong but no valid freeze reason is listed");
-      (call.validFreezeReasons || []).forEach((r) => { if (!reasonIds.includes(r) || r === "precaution") P("invalid freeze reason " + r); });
+      if (call.outcomes.freeze.grade !== "wrong" && !(call.validFreezeReasons || []).length) P("lock is not wrong but no valid lock reason is listed");
+      lockReasons(call).forEach((r) => { if (!reasonIds.includes(r) || r === "precaution") P("invalid lock reason " + r); });
 
       // Clues: at least two discriminating clues reachable with 3 questions.
       let fixed = 0;
@@ -1557,7 +1570,8 @@
       return "<li>" + esc(line) + "</li>";
     }).join("") + "</ul></div>";
     html += "<div><b>Defensible:</b> " + esc((call._defensible || []).join(", ")) + "</div>";
-    html += "<div><b>Valid freeze reasons:</b> " + esc((call.validFreezeReasons || []).join(", ") || "none — do not freeze") + "</div>";
+    html += "<div><b>Valid lock reasons:</b> " + esc((call.validFreezeReasons || []).join(", ") || "none") +
+      (call.outcomes.freeze.byReason ? " · special: " + esc(Object.keys(call.outcomes.freeze.byReason).map((k) => k + " → " + call.outcomes.freeze.byReason[k].grade).join(", ")) : "") + "</div>";
     html += "<div><b>Callback:</b> " + esc(call.callback.result) + " · <b>Email:</b> " + esc(call.email.result) + "</div>";
     html += "<div><b>Clues:</b><ul>" + call.clues.map((c) => "<li>[" + esc(c.revealedBy) + "] " + esc(c.text) + "</li>").join("") + "</ul></div>";
     html += "<div><b>Ambiguity:</b> " + esc(call.ambiguity) + "</div>";

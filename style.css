@@ -835,7 +835,7 @@ body:has(#modal-layer:not(.hidden):not(.layer-chat)) .toasts { z-index: 45; }
   #actions button[data-action="callback"] span::after { content: "Call back"; }
   #actions button[data-action="email"] span::after { content: "Email check"; }
   #actions button.escalate span::after { content: "Escalate"; }
-  #actions button.freeze span::after { content: "Freeze"; }
+  #actions button.freeze span::after { content: "Lock & report"; }
   #actions button.approve span::after { content: "Approve"; }
   #actions button.deny span::after { content: "Deny"; }
   #actions button[data-action="ask"] span::after { content: "Ask"; }
