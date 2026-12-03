@@ -325,13 +325,19 @@
       ui.freshLog = false;
     }
     box.innerHTML = html;
-    if (ui.revealFile) { box.classList.add("reveal"); ui.revealFile = false; }
+    if (ui.revealFile) {
+      box.classList.add("reveal"); ui.revealFile = false;
+      // Drop the reveal class once the fields are in, so it can never replay.
+      clearTimeout(ui.revealTimer);
+      ui.revealTimer = setTimeout(() => box.classList.remove("reveal"), FX.fast() ? 0 : 2000);
+    }
     applyHighlight(false);
   }
 
   // Highlight the dossier field the latest answer should be compared with.
   function applyHighlight(flash) {
     const box = $("dossier");
+    (ui.contradicted || []).forEach((f) => box.querySelectorAll('[data-field="' + f + '"]').forEach((n) => n.classList.add("contradicted")));
     box.querySelectorAll(".hl").forEach((n) => n.classList.remove("hl", "hl-flash"));
     if (!ui.highlight) return;
     const nodes = box.querySelectorAll('[data-field="' + ui.highlight + '"]');
@@ -824,6 +830,7 @@
     state.cs = newCallState();
     $("transcript").innerHTML = "";
     ui.highlight = null;
+    ui.contradicted = [];
     clearDecisionFx();
     // Incoming call: ring, then connect and load the customer file field by field.
     ui.phase = FX.fast() ? "connected" : "ringing";
@@ -994,7 +1001,9 @@
     node.classList.add("picked");
     document.body.classList.add("challenging");
     const hint = el("div", "challenge-hint",
-      "<span>" + icon("alert") + "Now click the entry in the customer file that contradicts this.</span>" +
+      '<div class="ch-title">' + icon("alert") + "Challenge a statement</div>" +
+      '<div class="ch-body"><q>' + esc(quoteOf(pick.src)) + "</q>" +
+      "<p>Click the entry in the customer file that contradicts it.</p></div>" +
       '<button type="button" class="btn" id="btn-pick-cancel">Cancel</button>');
     hint.id = "challenge-hint";
     $("dossier-panel").appendChild(hint);
@@ -1038,8 +1047,29 @@
       cs.misses += 1;
       lines.push({ who: "caller", text: "That's right, though. Check again." });
     }
+    challengeFx(src, field, !!c);
     await playLines(lines);
     afterTurn();
+  }
+  // Presentation: mark the statement and the file entry with the outcome.
+  function challengeFx(src, field, caught) {
+    const bubble = document.querySelector('#transcript [data-src="' + src + '"]');
+    if (bubble) {
+      bubble.classList.remove("challenged-ok", "challenged-miss");
+      void bubble.offsetWidth;
+      bubble.classList.add(caught ? "challenged-ok" : "challenged-miss");
+      bubble.dataset.verdict = caught ? "Contradicted" : "Checks out";
+    }
+    if (caught) {
+      ui.contradicted = ui.contradicted || [];
+      if (!ui.contradicted.includes(field)) ui.contradicted.push(field);
+    }
+    document.querySelectorAll('#dossier [data-field="' + field + '"]').forEach((n) => {
+      n.classList.remove("ch-hit", "ch-miss");
+      void n.offsetWidth;
+      n.classList.add(caught ? "ch-hit" : "ch-miss");
+      if (caught) n.classList.add("contradicted");
+    });
   }
   function onTranscriptClick(e) {
     const node = e.target.closest(".bubble[data-src]");
